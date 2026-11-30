@@ -18,7 +18,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: model-registry-client-binding-dspa
+  name: model-registry-client-binding-dspa-{{ $ns }}
   namespace: rhoai-model-registries
 subjects:
   - kind: ServiceAccount
@@ -32,7 +32,7 @@ roleRef:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: model-registry-client-binding-pipeline
+  name: model-registry-client-binding-pipeline-{{ $ns }}
   namespace: rhoai-model-registries
 subjects:
   - kind: ServiceAccount
