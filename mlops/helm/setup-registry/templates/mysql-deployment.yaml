@@ -2,7 +2,7 @@
 kind: Deployment
 apiVersion: apps/v1
 metadata:
-  name: registry-db-{{ $.Values.namespace.name }}
+  name: registry-db
   namespace: rhoai-model-registries
   labels:
     component: db
@@ -23,7 +23,7 @@ spec:
       volumes:
         - name: metadata-mysql
           persistentVolumeClaim:
-            claimName: metadata-mysql-{{ $.Values.namespace.name }}
+            claimName: metadata-mysql
       containers:
         - resources: {}
           readinessProbe:
@@ -50,9 +50,9 @@ spec:
           terminationMessagePolicy: File
           envFrom:
             - configMapRef:
-                name: registry-db-parameters-{{ $.Values.namespace.name }}
+                name: registry-db-parameters
             - secretRef:
-                name: registry-db-{{ $.Values.namespace.name }}
+                name: registry-db
           image: "mysql:8.0.3"
           args:
             - '--datadir'

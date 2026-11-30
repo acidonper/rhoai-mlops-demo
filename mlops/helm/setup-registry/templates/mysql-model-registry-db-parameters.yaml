@@ -2,7 +2,7 @@
 kind: ConfigMap
 apiVersion: v1
 metadata:
-  name: registry-db-parameters-{{ $.Values.namespace.name }}
+  name: registry-db-parameters
   namespace: rhoai-model-registries
 data:
   MYSQL_ALLOW_EMPTY_PASSWORD: 'true'

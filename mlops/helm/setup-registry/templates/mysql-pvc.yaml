@@ -2,7 +2,7 @@
 kind: PersistentVolumeClaim
 apiVersion: v1
 metadata:
-  name: metadata-mysql-{{ $.Values.namespace.name }}
+  name: metadata-mysql
   namespace: rhoai-model-registries
 spec:
   accessModes:

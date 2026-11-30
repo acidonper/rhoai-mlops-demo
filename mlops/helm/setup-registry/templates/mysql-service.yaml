@@ -2,7 +2,7 @@
 kind: Service
 apiVersion: v1
 metadata:
-  name: registry-db-{{ $.Values.namespace.name }}
+  name: registry-db
   namespace: rhoai-model-registries
   labels:
     component: db

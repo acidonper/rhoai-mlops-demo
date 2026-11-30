@@ -1,11 +1,12 @@
+{{- range $ns := $.Values.namespaces }}
 ---
 apiVersion: modelregistry.opendatahub.io/v1beta1
 kind: ModelRegistry
 metadata:
   annotations:
-    openshift.io/description: '{{ $.Values.namespace.name }} Model Registry'
-    openshift.io/display-name: {{ $.Values.namespace.name }}-registry
-  name: {{ $.Values.namespace.name }}-registry
+    openshift.io/description: '{{ $ns }} Model Registry'
+    openshift.io/display-name: {{ $ns }}-registry
+  name: {{ $ns }}-registry
   namespace: rhoai-model-registries
 spec:
   grpc:
@@ -15,11 +16,11 @@ spec:
     routePort: 443
     serviceRoute: enabled
   mysql:
-    database: metadb
-    host: registry-db-{{ $.Values.namespace.name }}.rhoai-model-registries.svc.cluster.local
+    database: "{{ $ns }}"
+    host: registry-db.rhoai-model-registries.svc.cluster.local
     passwordSecret:
       key: database-password
-      name: registry-db-{{ $.Values.namespace.name }}-secret
+      name: registry-db-{{ $ns }}-secret
     port: 3306
     skipDBCreation: false
     username: root
@@ -43,19 +44,20 @@ rules:
   - apiGroups: [""]
     resources: ["services"]
     verbs: ["get", "list", "watch"]
-{{- range $workbench := $.Values.namespace.workbenches }}
+{{- range $workbench := $.Values.workbenches }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: test-workbench-service-viewer-binding-{{ $workbench.name }}
+  name: test-workbench-service-viewer-binding-{{ $workbench }}
   namespace: rhoai-model-registries
 subjects:
   - kind: ServiceAccount
-    name: {{ $workbench.name }}
-    namespace: {{ $.Values.namespace.name }}
+    name: {{ $workbench }}
+    namespace: {{ $ns }}
 roleRef:
   kind: Role
   name: service-viewer
   apiGroup: rbac.authorization.k8s.io   
+{{- end }}
 {{- end }}
