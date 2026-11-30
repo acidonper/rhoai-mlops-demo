@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: registry-db-create-databases
+  namespace: rhoai-model-registries
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: create-databases
+          image: mysql:8.0.3
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: registry-db
+          env:
+            - name: MYSQL_HOST
+              value: registry-db.rhoai-model-registries.svc.cluster.local
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              export MYSQL_PWD="${MYSQL_ROOT_PASSWORD}"
+              for i in $(seq 1 60); do
+                if mysqladmin ping -h "${MYSQL_HOST}" -u"${MYSQL_USER_NAME}" --silent; then
+                  break
+                fi
+                if [ "${i}" -eq 60 ]; then
+                  echo "MySQL did not become ready" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              for db in {{ range .Values.namespaces }}{{ . | quote }} {{ end }}; do
+                echo "Creating database ${db}"
+                mysql -h "${MYSQL_HOST}" -u"${MYSQL_USER_NAME}" -e "CREATE DATABASE IF NOT EXISTS \`${db}\`;"
+              done
