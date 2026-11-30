@@ -7,7 +7,7 @@ spec:
   project: default
   sources:
     - repoURL: https://github.com/acidonper/rhoai-mlops-demo.git
-      targetRevision: master
+      targetRevision: feature/muti-model-registry
       path: mlops/helm/setup-registry
   destination:
     server: https://kubernetes.default.svc

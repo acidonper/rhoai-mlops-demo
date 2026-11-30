@@ -2,6 +2,6 @@ namespaces:
   - asier
   - project01
 
-workbenches:
-  - name: test-workbench
-  - name: test-workbench-1
+workbenches: []
+  # - name: test-workbench
+  # - name: test-workbench-1
