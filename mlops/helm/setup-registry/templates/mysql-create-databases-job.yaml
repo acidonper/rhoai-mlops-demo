@@ -33,7 +33,7 @@ spec:
               set -euo pipefail
               export MYSQL_PWD="${MYSQL_ROOT_PASSWORD}"
               for i in $(seq 1 60); do
-                if mysqladmin ping -h "${MYSQL_HOST}" -u"${MYSQL_USER_NAME}" --silent; then
+                if mysql --protocol=TCP -h "${MYSQL_HOST}" -u"${MYSQL_USER_NAME}" -e 'SELECT 1' >/dev/null 2>&1; then
                   break
                 fi
                 if [ "${i}" -eq 60 ]; then
