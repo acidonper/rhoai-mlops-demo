@@ -51,8 +51,9 @@ oc apply -f researcher-project/mlops/argocd/application-ops.yaml
 - After reviewing both Application are synced in ArgoCD, execute the following emulation
 
 ```$bash
+LISTERNER=$(oc get route el-ct-listener -n project01 -o jsonpath='https://{.spec.host}{"\n"}')
 curl -sk -X POST \
-  "https://el-ct-listener-project01.apps.ocp.b5frx.sandbox1967.opentlc.com" \
+  "$LISTERNER" \
   -H "Content-Type: application/json" \
   -H "X-GitHub-Event: push" \
   -H "X-GitHub-Delivery: $(uuidgen)" \
