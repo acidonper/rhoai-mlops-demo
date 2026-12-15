@@ -1,5 +1,5 @@
 ---
 namespace:  project01
-cluster_domain: apps.ocp.577sr.sandbox3451.opentlc.com
+cluster_domain: apps.cluster-f48db.dyn.redhatworkshops.io
 kueue:
   enabled: true

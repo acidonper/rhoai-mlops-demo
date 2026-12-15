@@ -34,6 +34,7 @@ oc import-image jukebox:latest -n project01\
 ```
 
 - Specify the target domain inside the `researcher-project/mlops/ops/values.yaml` file.
+- Specify the target domain inside the `researcher-project/mlops/ml/values.yaml` file.
 - Commit and push these updates to your remote repository.
 
 ```$bash
