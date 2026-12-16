@@ -9,7 +9,7 @@ from kfp.dsl import (
     Artifact,
 )
 
-@component(base_image='python:3.12', packages_to_install=['pip==25.3', 'setuptools==80.9.0', 'boto3==1.40.76', 'model-registry==0.3.7', 'mlflow[kubernetes]==3.18.0', 'onnx==1.20.1', 'protobuf==7.34.0', 'pandas==2.2.3'])
+@component(base_image='python:3.12', packages_to_install=['pip==25.3', 'setuptools==80.9.0', 'boto3==1.40.76', 'model-registry==0.3.7', 'mlflow[kubernetes]==3.18.0', 'onnx==1.20.1', 'onnxruntime==1.32.0', 'protobuf==7.34.0', 'pandas==2.2.3'])
 
 def push_to_model_registry(
     model_name: str,
