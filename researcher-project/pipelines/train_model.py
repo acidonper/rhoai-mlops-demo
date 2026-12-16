@@ -16,6 +16,8 @@ def train_model(
     val_data: Input[Dataset],
     scaler: Input[Artifact],
     hyperparameters: dict,
+    mlflow_experiment_id: str = "",
+    mlflow_run_id: str = "",
     trained_model: Output[Artifact],
     training_dependencies: Output[Artifact],
 ):
@@ -55,11 +57,19 @@ def train_model(
     environ.setdefault("MLFLOW_TRACKING_AUTH", "kubernetes-namespaced")
     environ.setdefault("MLFLOW_K8S_INTEGRATION", "true")
     environ.setdefault("MLFLOW_TRACKING_INSECURE_TLS", "false")
-    environ.pop("MLFLOW_RUN_ID", None)
-    environ.pop("MLFLOW_EXPERIMENT_ID", None)
+    # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
+    # plugin injected into this pod.
+    experiment_id = (mlflow_experiment_id or "").strip() or environ.get("MLFLOW_EXPERIMENT_ID", "").strip()
+    run_id = (mlflow_run_id or "").strip() or environ.get("MLFLOW_RUN_ID", "").strip()
+    if experiment_id:
+        environ["MLFLOW_EXPERIMENT_ID"] = experiment_id
+    if run_id:
+        environ["MLFLOW_RUN_ID"] = run_id
+    print(f"MLflow experiment_id={experiment_id or '(unset)'} run_id={run_id or '(unset)'}")
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_workspace("project01")
-    mlflow.set_experiment(experiment_id="2")
+    if experiment_id:
+        mlflow.set_experiment(experiment_id=experiment_id)
     mlflow.autolog()
     
     with open(train_data.path, 'rb') as pickle_file:
@@ -102,12 +112,23 @@ def train_model(
     val_dataset = val_dataset.batch(32)
 
     epochs = hyperparameters["epochs"]
-    history = model.fit(
-        train_dataset,
-        validation_data=val_dataset, 
-        epochs=epochs, 
-        verbose=True
-    )
+    # Resume the chosen run so autolog writes to it. With no run id, autolog
+    # opens a run in the selected experiment.
+    if run_id:
+        with mlflow.start_run(run_id=run_id):
+            history = model.fit(
+                train_dataset,
+                validation_data=val_dataset,
+                epochs=epochs,
+                verbose=True
+            )
+    else:
+        history = model.fit(
+            train_dataset,
+            validation_data=val_dataset,
+            epochs=epochs,
+            verbose=True
+        )
 
     print("Training of model is complete")
     

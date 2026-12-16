@@ -69,7 +69,7 @@ def configure_mlflow_task(task):
   name='kfp-training-pipeline',
   description='We train an amazing model 🚂'
 )
-def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str):
+def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
     ### 🐶 Fetch Data from GitHub
     fetch_task = fetch_data()
     kubernetes.use_secret_as_env(
@@ -100,6 +100,8 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         val_data = pre_processing_task.outputs["val_data"],
         scaler = pre_processing_task.outputs["scaler"],
         hyperparameters = hyperparameters,
+        mlflow_experiment_id = mlflow_experiment_id,
+        mlflow_run_id = mlflow_run_id,
     )
     configure_mlflow_task(training_task)
 
@@ -154,6 +156,8 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         cluster_domain = cluster_domain,
         prod_flag = prod_flag,
         hyperparameters = hyperparameters,
+        mlflow_experiment_id = mlflow_experiment_id,
+        mlflow_run_id = mlflow_run_id,
         keras_model = training_task.outputs["trained_model"],
         model = convert_task.outputs["onnx_model"],
         metrics = model_evaluation_task.outputs["metrics"],

@@ -51,9 +51,11 @@ The training and register pods receive these variables:
 
 The Tekton task `execute-ds-pipeline` exports the same variables. Submitting the pipeline reads them and copies them onto the training and register pods. `REQUESTS_CA_BUNDLE` stays on the service CA, so the client verifies the tracking server certificate. A workbench submit uses the same defaults when those variables are unset.
 
-Before `fit`, the training step calls `mlflow.set_workspace("project01")`, `mlflow.set_experiment(experiment_id="2")`, and `mlflow.autolog()`. Keras then writes the optimizer, the loss, the epoch count, and the training and validation metrics for each epoch to that experiment. The model saved at the end of `fit` is stored on the same run.
+Pipeline arguments `mlflow_experiment_id` and `mlflow_run_id` choose where those steps write. An empty argument keeps `MLFLOW_EXPERIMENT_ID` and `MLFLOW_RUN_ID` from the pod, which is the nested run the Kubeflow MLflow plugin created for that task. A non-empty argument replaces the matching variable for both steps.
 
-The register step opens a run named with the pipeline version in the experiment named after `model_name`. On that run it:
+Before `fit`, the training step calls `mlflow.set_workspace("project01")` and `mlflow.autolog()`. When an experiment ID is set, it also calls `mlflow.set_experiment` with that ID. When a run ID is set, `fit` runs inside `mlflow.start_run(run_id=...)`, so Keras writes the optimizer, the loss, the epoch count, and the training and validation metrics to that run.
+
+The register step uses the same two IDs. With a run ID it resumes that run. With only an experiment ID it opens a run named with the pipeline version in that experiment. With neither ID it opens that run in the experiment named after `model_name`. On that run it:
 
 - builds an MLflow dataset from the fetched song table
 - logs the ONNX file with `name` set to `model_name`, the training hyperparameters, the pipeline version, and `prod`

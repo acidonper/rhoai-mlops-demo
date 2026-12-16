@@ -17,6 +17,8 @@ def push_to_model_registry(
     cluster_domain: str,
     prod_flag: bool,
     hyperparameters: dict,
+    mlflow_experiment_id: str = "",
+    mlflow_run_id: str = "",
     keras_model: Input[Artifact],
     model: Input[Artifact],
     metrics: Input[Metrics],
@@ -126,10 +128,21 @@ def push_to_model_registry(
     environ.setdefault("MLFLOW_TRACKING_AUTH", "kubernetes-namespaced")
     environ.setdefault("MLFLOW_K8S_INTEGRATION", "true")
     environ.setdefault("MLFLOW_TRACKING_INSECURE_TLS", "false")
-    environ.pop("MLFLOW_RUN_ID", None)
-    environ.pop("MLFLOW_EXPERIMENT_ID", None)
+    # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
+    # plugin injected into this pod. With neither, the experiment name is the
+    # registered model name and start_run opens a new run.
+    experiment_id = (mlflow_experiment_id or "").strip() or environ.get("MLFLOW_EXPERIMENT_ID", "").strip()
+    run_id = (mlflow_run_id or "").strip() or environ.get("MLFLOW_RUN_ID", "").strip()
+    if experiment_id:
+        environ["MLFLOW_EXPERIMENT_ID"] = experiment_id
+    if run_id:
+        environ["MLFLOW_RUN_ID"] = run_id
+    print(f"MLflow experiment_id={experiment_id or '(unset)'} run_id={run_id or '(unset)'}")
     mlflow.set_tracking_uri(tracking_uri)
-    mlflow.set_experiment(experiment_name=registered_model_name)
+    if experiment_id:
+        mlflow.set_experiment(experiment_id=experiment_id)
+    else:
+        mlflow.set_experiment(experiment_name=registered_model_name)
 
     feature_columns = [
         "is_explicit", "duration_ms", "danceability", "energy", "key",
@@ -155,7 +168,11 @@ def push_to_model_registry(
             model_params[str(key)] = str(value)
 
     onnx_model = onnx.load(model.path)
-    with mlflow.start_run(run_name=version):
+    if run_id:
+        run_context = mlflow.start_run(run_id=run_id)
+    else:
+        run_context = mlflow.start_run(run_name=version)
+    with run_context:
         logged_dataset: Dataset = mlflow.data.from_pandas(song_df, name=registered_model_name)
         model_info = mlflow.onnx.log_model(
             onnx_model,
