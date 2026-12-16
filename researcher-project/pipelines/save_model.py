@@ -171,6 +171,41 @@ def push_to_model_registry(
         else:
             model_params[str(key)] = str(value)
 
+    # The pod's AWS keys belong to the pipelines bucket. log_model writes to
+    # s3://mlflow-artifacts, and without an endpoint boto3 sends those keys to
+    # public AWS (InvalidAccessKeyId). Use the artifact bucket's own key and
+    # the NooBaa endpoint. The pipelines upload above already captured its keys.
+    def _configure_mlflow_artifact_store():
+        import base64
+        from kubernetes import client, config
+        from kubernetes.client.exceptions import ApiException
+
+        config.load_incluster_config()
+        try:
+            secret = client.CoreV1Api().read_namespaced_secret(
+                "mlflow-artifacts", "redhat-ods-applications"
+            )
+        except ApiException as exc:
+            raise Exception(
+                "Cannot read Secret mlflow-artifacts in redhat-ods-applications "
+                f"({exc.status}). The pipeline service account needs get on that "
+                "Secret so MLflow can write the artifact bucket."
+            ) from exc
+
+        def _value(key):
+            raw = secret.data[key]
+            if isinstance(raw, str):
+                raw = raw.encode()
+            return base64.b64decode(raw).decode()
+
+        environ["AWS_ACCESS_KEY_ID"] = _value("AWS_ACCESS_KEY_ID")
+        environ["AWS_SECRET_ACCESS_KEY"] = _value("AWS_SECRET_ACCESS_KEY")
+        endpoint = (environ.get("AWS_S3_ENDPOINT") or "").strip() or "https://s3.openshift-storage.svc:443"
+        environ["MLFLOW_S3_ENDPOINT_URL"] = endpoint
+        environ["MLFLOW_BOTO_CLIENT_ADDRESSING_STYLE"] = "path"
+
+    _configure_mlflow_artifact_store()
+
     onnx_model = onnx.load(model.path)
     if run_id:
         run_context = mlflow.start_run(run_id=run_id)

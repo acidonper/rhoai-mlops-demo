@@ -23,6 +23,7 @@ PostgreSQL and the database Secret are created in `mlflow.namespace`. The `MLflo
 | `templates/mlflow-db-secret.yaml` | Secret `mlflow-postgres-credentials` consumed by the `MLflow` backend store |
 | `templates/mlflow.yaml` | Cluster-scoped `MLflow` `mlflow` (`mlflow.opendatahub.io/v1`) |
 | `templates/objectbucketclaim.yaml` | `ObjectBucketClaim` `mlflow-artifacts` |
+| `templates/mlflow-artifacts-rbac.yaml` | Role `mlflow-artifacts-reader` and one RoleBinding per `artifactStore.readers` entry |
 
 `spec.replicas` is `1`. `backendStoreUriFrom` and `registryStoreUriFrom` read `backend-store-uri` and `registry-store-uri` from the Secret `mlflow-postgres-credentials`. Those values are `postgresql://mlflow:<password>@mlflow-postgres.redhat-ods-applications.svc.cluster.local:5432/mlflow`. The Secret also stores `username`, `password`, `database`, `host`, and `port`.
 
@@ -38,6 +39,7 @@ Artifact storage is the S3 bucket `mlflow-artifacts`. `defaultArtifactRoot` is `
 | `mlflow.backendStore.secretName` | Secret that holds the PostgreSQL connection. |
 | `mlflow.artifactStore.bucket` | S3 bucket name and `ObjectBucketClaim` name. |
 | `mlflow.artifactStore.secretName` | Secret name the `MLflow` object uses for S3 credentials. |
+| `mlflow.artifactStore.readers` | Service accounts allowed to get that Secret. Each entry has `namespace` and `serviceAccount`. |
 | `postgresql.name` | Deployment, Service, PVC, and database Secret name. DNS-1123 label. |
 | `postgresql.image` | PostgreSQL image. |
 | `postgresql.user` | Database user. Also `POSTGRES_USER`. |

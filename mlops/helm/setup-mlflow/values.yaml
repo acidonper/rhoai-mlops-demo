@@ -10,6 +10,11 @@ mlflow:
     bucket: mlflow-artifacts
     # The ObjectBucketClaim creates a Secret with the same name as the claim.
     secretName: mlflow-artifacts
+    # Service accounts that log artifacts with the MLflow client. They need
+    # get on the bucket Secret. The pipelines bucket key cannot write here.
+    readers:
+      - namespace: project01
+        serviceAccount: pipeline-runner-dspa
 
 # Single-replica PostgreSQL for the MLflow backend store. The lab password
 # is "test". Replace it before using the database outside this demo.

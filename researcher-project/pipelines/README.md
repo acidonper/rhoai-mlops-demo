@@ -51,6 +51,8 @@ The training and register steps set these variables inside the component process
 
 Putting `MLFLOW_TRACKING_URI` and `MLFLOW_K8S_INTEGRATION` on the pod makes the Kubeflow launcher close a nested MLflow run at task end. This pipeline does not create that run, and the task then fails with `runID is required to update nested MLflow run`. `REQUESTS_CA_BUNDLE` stays on the service CA, so the client verifies the tracking server certificate.
 
+Logged files go to the bucket `mlflow-artifacts`. The pod's `AWS_ACCESS_KEY_ID` is the pipelines bucket key, and MLflow's client would send it to public AWS. Before logging, both steps read Secret `mlflow-artifacts` in `redhat-ods-applications`, then set `MLFLOW_S3_ENDPOINT_URL` to the NooBaa endpoint and `MLFLOW_BOTO_CLIENT_ADDRESSING_STYLE` to `path`. The `setup-mlflow` chart grants `pipeline-runner-dspa` get on that Secret. Sync that chart before the next run.
+
 Pipeline arguments `mlflow_experiment_id` and `mlflow_run_id` choose where those steps write. An empty argument keeps `MLFLOW_EXPERIMENT_ID` and `MLFLOW_RUN_ID` from the pod, which is the nested run the Kubeflow MLflow plugin created for that task. A non-empty argument replaces the matching variable for both steps.
 
 Before `fit`, the training step calls `mlflow.set_workspace("project01")` and `mlflow.autolog()`. When an experiment ID is set, it also calls `mlflow.set_experiment` with that ID. When a run ID is set, `fit` runs inside `mlflow.start_run(run_id=...)`, so Keras writes the optimizer, the loss, the epoch count, and the training and validation metrics to that run.

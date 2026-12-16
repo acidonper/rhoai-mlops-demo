@@ -1,0 +1,31 @@
+{{- include "setup-mlflow.validate" . }}
+{{- if .Values.mlflow.artifactStore.readers }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mlflow-artifacts-reader
+  namespace: {{ .Values.mlflow.namespace }}
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - {{ .Values.mlflow.artifactStore.secretName | quote }}
+    verbs: ["get"]
+{{- range .Values.mlflow.artifactStore.readers }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mlflow-artifacts-reader-{{ .namespace }}
+  namespace: {{ $.Values.mlflow.namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .serviceAccount }}
+    namespace: {{ .namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mlflow-artifacts-reader
+{{- end }}
+{{- end }}
