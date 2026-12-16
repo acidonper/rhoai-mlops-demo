@@ -17,6 +17,7 @@ def push_to_model_registry(
     cluster_domain: str,
     prod_flag: bool,
     hyperparameters: dict,
+    mlflow_tracking_uri: str,
     mlflow_experiment_id: str,
     mlflow_run_id: str,
     keras_model: Input[Artifact],
@@ -122,12 +123,15 @@ def push_to_model_registry(
     import pandas as pd
     from mlflow.entities import Dataset
 
-    tracking_uri = environ.get("MLFLOW_TRACKING_URI")
+    tracking_uri = (mlflow_tracking_uri or "").strip() or environ.get("MLFLOW_TRACKING_URI", "").strip()
     if not tracking_uri:
         raise Exception("MLFLOW_TRACKING_URI is not set")
-    environ.setdefault("MLFLOW_TRACKING_AUTH", "kubernetes-namespaced")
-    environ.setdefault("MLFLOW_K8S_INTEGRATION", "true")
-    environ.setdefault("MLFLOW_TRACKING_INSECURE_TLS", "false")
+    # Set only in this process. The Kubeflow launcher must not see these,
+    # or it tries to close a nested run this task did not create.
+    environ["MLFLOW_TRACKING_URI"] = tracking_uri
+    environ["MLFLOW_TRACKING_AUTH"] = "kubernetes-namespaced"
+    environ["MLFLOW_K8S_INTEGRATION"] = "true"
+    environ["MLFLOW_TRACKING_INSECURE_TLS"] = "false"
     # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
     # plugin injected into this pod. With neither, the experiment name is the
     # registered model name and start_run opens a new run.

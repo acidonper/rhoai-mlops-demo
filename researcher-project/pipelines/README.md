@@ -40,16 +40,16 @@ The registry address is `https://<namespace>-registry-rest.<cluster_domain>`. `<
 
 `train_model` and `push_to_model_registry` talk to MLflow. Training autologs the Keras fit. The register step logs the ONNX file as an MLflow 3 logged model. The evaluation step does not write runs, traces, or metrics.
 
-The training and register pods receive these variables:
+The training and register steps set these variables inside the component process, not on the pod:
 
 | Variable | Value |
 | --- | --- |
-| `MLFLOW_TRACKING_URI` | `https://mlflow.redhat-ods-applications.svc:8443/mlflow` |
+| `MLFLOW_TRACKING_URI` | pipeline argument `mlflow_tracking_uri`, default `https://mlflow.redhat-ods-applications.svc:8443/mlflow` |
 | `MLFLOW_TRACKING_AUTH` | `kubernetes-namespaced` |
 | `MLFLOW_K8S_INTEGRATION` | `true` |
 | `MLFLOW_TRACKING_INSECURE_TLS` | `false` |
 
-The Tekton task `execute-ds-pipeline` exports the same variables. Submitting the pipeline reads them and copies them onto the training and register pods. `REQUESTS_CA_BUNDLE` stays on the service CA, so the client verifies the tracking server certificate. A workbench submit uses the same defaults when those variables are unset.
+Putting `MLFLOW_TRACKING_URI` and `MLFLOW_K8S_INTEGRATION` on the pod makes the Kubeflow launcher close a nested MLflow run at task end. This pipeline does not create that run, and the task then fails with `runID is required to update nested MLflow run`. `REQUESTS_CA_BUNDLE` stays on the service CA, so the client verifies the tracking server certificate.
 
 Pipeline arguments `mlflow_experiment_id` and `mlflow_run_id` choose where those steps write. An empty argument keeps `MLFLOW_EXPERIMENT_ID` and `MLFLOW_RUN_ID` from the pod, which is the nested run the Kubeflow MLflow plugin created for that task. A non-empty argument replaces the matching variable for both steps.
 

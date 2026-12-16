@@ -10,9 +10,6 @@ from kfp.dsl import (
 )
 from kfp import kubernetes
 
-# Misc imports
-import os
-
 # Component imports
 from fetch_data import fetch_data
 from data_validation import validate_data
@@ -31,13 +28,6 @@ _SERVICE_CA_BUNDLE = '/var/run/secrets/kubernetes.io/serviceaccount/service-ca.c
 # In-cluster address published by the MLflow operator on the shared server.
 # status.address.url is https://mlflow.<applications-namespace>.svc:8443/mlflow.
 _MLFLOW_TRACKING_URI = 'https://mlflow.redhat-ods-applications.svc:8443/mlflow'
-_MLFLOW_TRACKING_AUTH = 'kubernetes-namespaced'
-_MLFLOW_K8S_INTEGRATION = 'true'
-_MLFLOW_TRACKING_INSECURE_TLS = 'false'
-
-def _mlflow_setting(name, default):
-    value = os.environ.get(name, '').strip()
-    return value or default
 
 def configure_pipeline_task(task):
     """Env shared by the KFP launcher and the component process.
@@ -53,23 +43,23 @@ def configure_pipeline_task(task):
     task.set_env_variable('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
 
 def configure_mlflow_task(task):
-    """Tracking settings for the steps that write to MLflow.
+    """Pod settings for steps that call MLflow from user code.
 
-    The Tekton submit step exports the same names. create_run_from_pipeline_func
-    builds this graph in that process, so those values are copied onto the pods.
+    Do not put MLFLOW_TRACKING_URI or MLFLOW_K8S_INTEGRATION on the pod.
+    The Kubeflow launcher shares that environment and, when those variables
+    are set, tries to close a nested MLflow run at task end. This pipeline
+    does not create that run, so the launcher fails with
+    "runID is required to update nested MLflow run". The component sets the
+    tracking variables inside its own process instead.
     """
     configure_pipeline_task(task)
-    task.set_env_variable('MLFLOW_TRACKING_URI', _mlflow_setting('MLFLOW_TRACKING_URI', _MLFLOW_TRACKING_URI))
-    task.set_env_variable('MLFLOW_TRACKING_AUTH', _mlflow_setting('MLFLOW_TRACKING_AUTH', _MLFLOW_TRACKING_AUTH))
-    task.set_env_variable('MLFLOW_K8S_INTEGRATION', _mlflow_setting('MLFLOW_K8S_INTEGRATION', _MLFLOW_K8S_INTEGRATION))
-    task.set_env_variable('MLFLOW_TRACKING_INSECURE_TLS', _mlflow_setting('MLFLOW_TRACKING_INSECURE_TLS', _MLFLOW_TRACKING_INSECURE_TLS))
 
 # Create pipeline
 @dsl.pipeline(
   name='kfp-training-pipeline',
   description='We train an amazing model 🚂'
 )
-def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
+def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str, mlflow_tracking_uri: str = _MLFLOW_TRACKING_URI, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
     ### 🐶 Fetch Data from GitHub
     fetch_task = fetch_data()
     kubernetes.use_secret_as_env(
@@ -100,6 +90,7 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         val_data = pre_processing_task.outputs["val_data"],
         scaler = pre_processing_task.outputs["scaler"],
         hyperparameters = hyperparameters,
+        mlflow_tracking_uri = mlflow_tracking_uri,
         mlflow_experiment_id = mlflow_experiment_id,
         mlflow_run_id = mlflow_run_id,
     )
@@ -156,6 +147,7 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         cluster_domain = cluster_domain,
         prod_flag = prod_flag,
         hyperparameters = hyperparameters,
+        mlflow_tracking_uri = mlflow_tracking_uri,
         mlflow_experiment_id = mlflow_experiment_id,
         mlflow_run_id = mlflow_run_id,
         keras_model = training_task.outputs["trained_model"],

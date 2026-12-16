@@ -16,6 +16,7 @@ def train_model(
     val_data: Input[Dataset],
     scaler: Input[Artifact],
     hyperparameters: dict,
+    mlflow_tracking_uri: str,
     mlflow_experiment_id: str,
     mlflow_run_id: str,
     trained_model: Output[Artifact],
@@ -51,12 +52,15 @@ def train_model(
     import mlflow
     from os import environ
 
-    tracking_uri = environ.get("MLFLOW_TRACKING_URI")
+    tracking_uri = (mlflow_tracking_uri or "").strip() or environ.get("MLFLOW_TRACKING_URI", "").strip()
     if not tracking_uri:
         raise Exception("MLFLOW_TRACKING_URI is not set")
-    environ.setdefault("MLFLOW_TRACKING_AUTH", "kubernetes-namespaced")
-    environ.setdefault("MLFLOW_K8S_INTEGRATION", "true")
-    environ.setdefault("MLFLOW_TRACKING_INSECURE_TLS", "false")
+    # Set only in this process. The Kubeflow launcher must not see these,
+    # or it tries to close a nested run this task did not create.
+    environ["MLFLOW_TRACKING_URI"] = tracking_uri
+    environ["MLFLOW_TRACKING_AUTH"] = "kubernetes-namespaced"
+    environ["MLFLOW_K8S_INTEGRATION"] = "true"
+    environ["MLFLOW_TRACKING_INSECURE_TLS"] = "false"
     # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
     # plugin injected into this pod.
     experiment_id = (mlflow_experiment_id or "").strip() or environ.get("MLFLOW_EXPERIMENT_ID", "").strip()
