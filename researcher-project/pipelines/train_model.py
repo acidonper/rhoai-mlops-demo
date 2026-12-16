@@ -16,8 +16,8 @@ def train_model(
     val_data: Input[Dataset],
     scaler: Input[Artifact],
     hyperparameters: dict,
-    mlflow_experiment_id: str = "",
-    mlflow_run_id: str = "",
+    mlflow_experiment_id: str,
+    mlflow_run_id: str,
     trained_model: Output[Artifact],
     training_dependencies: Output[Artifact],
 ):
