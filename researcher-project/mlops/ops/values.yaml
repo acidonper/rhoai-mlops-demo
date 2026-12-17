@@ -1,5 +1,5 @@
 ---
 namespace:  project01
-cluster_domain: apps.cluster-f48db.dyn.redhatworkshops.io
+cluster_domain: apps.cluster-t8nm5.dyn.redhatworkshops.io
 kueue:
   enabled: true
