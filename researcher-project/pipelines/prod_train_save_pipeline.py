@@ -175,7 +175,7 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
 if __name__ == '__main__':
     metadata = {
         "hyperparameters": {
-            "epochs": 2
+            "epochs": 3
         },
         "model_name": "jukebox",
         "version": "0.0.2",
