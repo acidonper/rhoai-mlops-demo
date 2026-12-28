@@ -36,6 +36,9 @@ spec:
         value: "true"
       - name: MLFLOW_TRACKING_INSECURE_TLS
         value: "false"
+      # Read by prod_train_save_pipeline.py at compile time to label the training pod.
+      - name: KUEUE_QUEUE_NAME
+        value: "$(params.KUEUE_LOCAL_QUEUE)"
     command: ["/bin/sh", "-c"]
     args:
     - |
@@ -72,7 +75,6 @@ spec:
       with open('default_parameters.json') as f:
           default_parameters = json.load(f)
 
-      default_parameters['kueue_queue_name'] = "$(params.KUEUE_LOCAL_QUEUE)"
       default_parameters['version'] = "$(params.GIT_SHORT_REVISION)"
       default_parameters['model_name'] = "$(params.APPLICATION_NAME)"
       default_parameters['model_storage_pvc'] = "$(params.APPLICATION_NAME)-model-pvc"

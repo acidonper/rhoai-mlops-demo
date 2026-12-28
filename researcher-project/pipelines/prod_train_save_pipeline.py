@@ -1,3 +1,5 @@
+import os
+
 # kfp imports
 import kfp
 import kfp.dsl as dsl
@@ -29,6 +31,13 @@ _SERVICE_CA_BUNDLE = '/var/run/secrets/kubernetes.io/serviceaccount/service-ca.c
 # status.address.url is https://mlflow.<applications-namespace>.svc:8443/mlflow.
 _MLFLOW_TRACKING_URI = 'https://mlflow.redhat-ods-applications.svc:8443/mlflow'
 
+# Kueue LocalQueue for the training step, read when the pipeline is compiled.
+# A pipeline parameter cannot be used here: the @dsl.pipeline body runs at
+# compile time, where parameters are placeholders, and kfp-kubernetes
+# add_pod_label only accepts literal strings. The Tekton task
+# execute-ds-pipeline exports KUEUE_QUEUE_NAME before compiling.
+_KUEUE_QUEUE_NAME = os.environ.get('KUEUE_QUEUE_NAME', '').strip()
+
 def configure_pipeline_task(task):
     """Env shared by the KFP launcher and the component process.
 
@@ -59,7 +68,7 @@ def configure_mlflow_task(task):
   name='kfp-training-pipeline',
   description='We train an amazing model 🚂'
 )
-def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str, mlflow_tracking_uri: str = _MLFLOW_TRACKING_URI, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
+def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, mlflow_tracking_uri: str = _MLFLOW_TRACKING_URI, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
     ### 🐶 Fetch Data from GitHub
     fetch_task = fetch_data()
     kubernetes.use_secret_as_env(
@@ -96,13 +105,13 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
     )
     configure_mlflow_task(training_task)
 
-    if isinstance(kueue_queue_name, str) and kueue_queue_name.strip():
-        print(f"Assigning task to Kueue LocalQueue: {kueue_queue_name.strip()}")
+    if _KUEUE_QUEUE_NAME:
+        print(f"Assigning task to Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
         training_task.set_gpu_limit("1")
         kubernetes.add_pod_label(
             training_task,
             label_key="kueue.x-k8s.io/queue-name",
-            label_value=kueue_queue_name.strip(),
+            label_value=_KUEUE_QUEUE_NAME,
         )
     else:
         print("No Kueue queue specified. Running with standard cluster scheduling.")
@@ -182,8 +191,9 @@ if __name__ == '__main__':
         "cluster_domain": "<CLUSTER_DOMAIN>", # 👈 add your cluster domain here
         "model_storage_pvc": "jukebox-model-pvc",
         "prod_flag": False,
-        "kueue_queue_name": ""
     }
+    # To queue the training step through Kueue from a workbench, export
+    # KUEUE_QUEUE_NAME (e.g. project01-lq) before running this script.
         
     namespace_file_path =\
         '/var/run/secrets/kubernetes.io/serviceaccount/namespace'
