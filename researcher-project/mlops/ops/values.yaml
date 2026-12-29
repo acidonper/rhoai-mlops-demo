@@ -1,8 +1,21 @@
 ---
 namespace:  project01
 cluster_domain: apps.cluster-6fkwl.dyn.redhatworkshops.io
+# Intelligent scheduling for the KFP training step:
+#   none           standard Kubernetes scheduling. Nothing Kueue-related is rendered.
+#   kueue          the train_model pod carries the Kueue LocalQueue label
+#   kueue+trainer  the step launches a Kubeflow Trainer v2 TrainJob carrying the LocalQueue label
+scheduling: kueue
+# Read only when scheduling is kueue or kueue+trainer.
 kueue:
-  enabled: true
+  # LocalQueue for the training workload. Empty uses <namespace>-lq.
+  localQueue: ""
+  # Read only when scheduling is kueue+trainer.
+  trainer:
+    # ClusterTrainingRuntime referenced by the TrainJob (oc get clustertrainingruntimes)
+    runtime: torch-distributed
+    # Image of the TrainJob node. The Keras training code needs TensorFlow.
+    image: tensorflow/tensorflow:2.21.0
 # Default training epochs for the KFP pipeline started by ct-pipeline.
 # Webhook-triggered runs use this value; override EPOCHS on a manual PipelineRun.
 epochs: 1

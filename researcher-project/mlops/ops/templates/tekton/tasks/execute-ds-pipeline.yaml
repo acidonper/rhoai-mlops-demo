@@ -1,4 +1,5 @@
 ---
+{{- $scheduling := .Values.scheduling | default "none" }}
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
@@ -16,13 +17,15 @@ spec:
     - name: GIT_SHORT_REVISION
       description: Short Git commit hast
       type: string
-    - name: KUEUE_LOCAL_QUEUE
-      description: Name of the local Kueue queue
-      type: string
     - name: EPOCHS
       description: Training epochs. Empty keeps the value in default_parameters.json
       type: string
       default: ""
+{{- if ne $scheduling "none" }}
+    - name: KUEUE_LOCAL_QUEUE
+      description: Name of the local Kueue queue
+      type: string
+{{- end }}
   results:
     - name: KFP_RUN_ID
       description: Run ID of the Data Science Pipeline
@@ -40,9 +43,19 @@ spec:
         value: "true"
       - name: MLFLOW_TRACKING_INSECURE_TLS
         value: "false"
-      # Read by prod_train_save_pipeline.py at compile time to label the training pod.
+      # Read by prod_train_save_pipeline.py at compile time to pick the training step.
+      - name: TRAINING_MODE
+        value: "{{ $scheduling }}"
+{{- if ne $scheduling "none" }}
       - name: KUEUE_QUEUE_NAME
         value: "$(params.KUEUE_LOCAL_QUEUE)"
+{{- end }}
+{{- if eq $scheduling "kueue+trainer" }}
+      - name: TRAINER_RUNTIME
+        value: "{{ .Values.kueue.trainer.runtime | default "torch-distributed" }}"
+      - name: TRAINER_IMAGE
+        value: "{{ .Values.kueue.trainer.image | default "tensorflow/tensorflow:2.21.0" }}"
+{{- end }}
     command: ["/bin/sh", "-c"]
     args:
     - |

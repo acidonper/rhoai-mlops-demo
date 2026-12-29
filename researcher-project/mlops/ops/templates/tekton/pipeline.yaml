@@ -29,17 +29,20 @@ spec:
     - default: "false"
       name: GIT_SSL_VERIFY
       type: string
-    - name: KUEUE_LOCAL_QUEUE
-      type: string
-{{- if .Values.kueue.enabled }}
-      default: "{{ .Values.namespace }}-lq"
-{{- else }}
-      default: ""
-{{- end }}
     - name: EPOCHS
       type: string
       description: Training epochs passed to the KFP pipeline hyperparameters
       default: "{{ .Values.epochs | default 3 }}"
+{{- $scheduling := .Values.scheduling | default "none" }}
+{{- if not (has $scheduling (list "none" "kueue" "kueue+trainer")) }}
+{{- fail (printf "scheduling must be \"none\", \"kueue\", or \"kueue+trainer\", got %q" $scheduling) }}
+{{- end }}
+{{- if ne $scheduling "none" }}
+    - name: KUEUE_LOCAL_QUEUE
+      type: string
+      description: Kueue LocalQueue for the KFP training workload
+      default: "{{ (.Values.kueue).localQueue | default (printf "%s-lq" .Values.namespace) }}"
+{{- end }}
   tasks:
     # Clone jukebox repository
     - name: fetch-ds-pipeline-repository
@@ -82,10 +85,12 @@ spec:
           value: "$(params.APPLICATION_NAME)"
         - name: GIT_SHORT_REVISION
           value: "$(params.GIT_SHORT_REVISION)"
-        - name: KUEUE_LOCAL_QUEUE
-          value: "$(params.KUEUE_LOCAL_QUEUE)"
         - name: EPOCHS
           value: "$(params.EPOCHS)"
+{{- if ne $scheduling "none" }}
+        - name: KUEUE_LOCAL_QUEUE
+          value: "$(params.KUEUE_LOCAL_QUEUE)"
+{{- end }}
       runAfter:
         - fetch-ds-pipeline-repository
 

@@ -17,6 +17,7 @@ from fetch_data import fetch_data
 from data_validation import validate_data
 from data_preprocessing import preprocess_data
 from train_model import train_model, convert_keras_to_onnx
+from train_model_trainjob import train_model_trainjob
 from evaluate_model import evaluate_keras_model_performance, validate_onnx_model
 from save_model import push_to_model_registry
 
@@ -43,6 +44,26 @@ _TRAINING_CPU_REQUEST = '1'
 _TRAINING_CPU_LIMIT = '2'
 _TRAINING_MEMORY_REQUEST = '4G'
 _TRAINING_MEMORY_LIMIT = '8G'
+
+# How the training step is scheduled, read at compile time like the queue name.
+#   none           train_model runs in the KFP pod with standard scheduling.
+#   kueue          train_model runs in the KFP pod, labeled with the LocalQueue.
+#   kueue+trainer  train_model_trainjob launches a Kubeflow Trainer v2 TrainJob
+#                  labeled with the LocalQueue; the resources above apply to
+#                  the TrainJob node.
+# The Tekton task execute-ds-pipeline exports TRAINING_MODE (the ops chart
+# value `scheduling`), plus TRAINER_RUNTIME and TRAINER_IMAGE for
+# kueue+trainer. Unset TRAINING_MODE means kueue when KUEUE_QUEUE_NAME is set
+# (workbench submits), otherwise none.
+_TRAINING_MODES = ('none', 'kueue', 'kueue+trainer')
+_TRAINING_MODE = os.environ.get('TRAINING_MODE', '').strip() or ('kueue' if _KUEUE_QUEUE_NAME else 'none')
+_TRAINER_RUNTIME = os.environ.get('TRAINER_RUNTIME', '').strip() or 'torch-distributed'
+_TRAINER_IMAGE = os.environ.get('TRAINER_IMAGE', '').strip() or 'tensorflow/tensorflow:2.21.0'
+_TRAINJOB_TIMEOUT_SECONDS = 3600
+if _TRAINING_MODE not in _TRAINING_MODES:
+    raise ValueError(f"TRAINING_MODE must be one of {_TRAINING_MODES}, got {_TRAINING_MODE!r}")
+if _TRAINING_MODE != 'none' and not _KUEUE_QUEUE_NAME:
+    raise ValueError(f"TRAINING_MODE {_TRAINING_MODE!r} needs KUEUE_QUEUE_NAME")
 
 def configure_pipeline_task(task):
     """Env shared by the KFP launcher and the component process.
@@ -100,31 +121,69 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
     configure_pipeline_task(pre_processing_task)
 
     # Train Keras model
-    training_task = train_model(
-        train_data = pre_processing_task.outputs["train_data"], 
-        val_data = pre_processing_task.outputs["val_data"],
-        scaler = pre_processing_task.outputs["scaler"],
-        hyperparameters = hyperparameters,
-        mlflow_tracking_uri = mlflow_tracking_uri,
-        mlflow_experiment_id = mlflow_experiment_id,
-        mlflow_run_id = mlflow_run_id,
-    )
-    configure_mlflow_task(training_task)
-    # CPU-only training. Kueue admits the pod against these requests.
-    training_task.set_cpu_request(_TRAINING_CPU_REQUEST)
-    training_task.set_cpu_limit(_TRAINING_CPU_LIMIT)
-    training_task.set_memory_request(_TRAINING_MEMORY_REQUEST)
-    training_task.set_memory_limit(_TRAINING_MEMORY_LIMIT)
-
-    if _KUEUE_QUEUE_NAME:
-        print(f"Assigning task to Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
-        kubernetes.add_pod_label(
-            training_task,
-            label_key="kueue.x-k8s.io/queue-name",
-            label_value=_KUEUE_QUEUE_NAME,
+    if _TRAINING_MODE == 'kueue+trainer':
+        print(f"Training in a Trainer v2 TrainJob (runtime {_TRAINER_RUNTIME}) "
+              f"queued on Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
+        training_task = train_model_trainjob(
+            train_data = pre_processing_task.outputs["train_data"],
+            val_data = pre_processing_task.outputs["val_data"],
+            hyperparameters = hyperparameters,
+            mlflow_tracking_uri = mlflow_tracking_uri,
+            mlflow_experiment_id = mlflow_experiment_id,
+            mlflow_run_id = mlflow_run_id,
+            kueue_queue_name = _KUEUE_QUEUE_NAME,
+            trainer_runtime = _TRAINER_RUNTIME,
+            trainer_image = _TRAINER_IMAGE,
+            cpu_request = _TRAINING_CPU_REQUEST,
+            cpu_limit = _TRAINING_CPU_LIMIT,
+            memory_request = _TRAINING_MEMORY_REQUEST,
+            memory_limit = _TRAINING_MEMORY_LIMIT,
+            timeout_seconds = _TRAINJOB_TIMEOUT_SECONDS,
         )
+        # The launcher stages data and reads the outputs through the pipelines bucket.
+        kubernetes.use_secret_as_env(
+            training_task,
+            secret_name=data_connection_secret_name_pipelines,
+            secret_key_to_env={
+                'AWS_S3_ENDPOINT': 'AWS_S3_ENDPOINT',
+                'AWS_ACCESS_KEY_ID': 'AWS_ACCESS_KEY_ID',
+                'AWS_SECRET_ACCESS_KEY': 'AWS_SECRET_ACCESS_KEY',
+                'AWS_S3_BUCKET': 'AWS_S3_BUCKET',
+                'AWS_DEFAULT_REGION': 'AWS_DEFAULT_REGION',
+            },
+        )
+        configure_mlflow_task(training_task)
+        # The launcher pod only waits; Kueue queues the TrainJob, not this pod.
+        training_task.set_cpu_request('250m')
+        training_task.set_cpu_limit('1')
+        training_task.set_memory_request('512M')
+        training_task.set_memory_limit('1G')
     else:
-        print("No Kueue queue specified. Running with standard cluster scheduling.")
+        training_task = train_model(
+            train_data = pre_processing_task.outputs["train_data"],
+            val_data = pre_processing_task.outputs["val_data"],
+            scaler = pre_processing_task.outputs["scaler"],
+            hyperparameters = hyperparameters,
+            mlflow_tracking_uri = mlflow_tracking_uri,
+            mlflow_experiment_id = mlflow_experiment_id,
+            mlflow_run_id = mlflow_run_id,
+        )
+        configure_mlflow_task(training_task)
+        # CPU-only training. Kueue admits the pod against these requests.
+        training_task.set_cpu_request(_TRAINING_CPU_REQUEST)
+        training_task.set_cpu_limit(_TRAINING_CPU_LIMIT)
+        training_task.set_memory_request(_TRAINING_MEMORY_REQUEST)
+        training_task.set_memory_limit(_TRAINING_MEMORY_LIMIT)
+
+        if _TRAINING_MODE == 'kueue':
+            print(f"Assigning task to Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
+            kubernetes.add_pod_label(
+                training_task,
+                label_key="kueue.x-k8s.io/queue-name",
+                label_value=_KUEUE_QUEUE_NAME,
+            )
+        else:
+            print("TRAINING_MODE is none. Running with standard cluster scheduling.")
 
 
     # Convert Keras model to ONNX

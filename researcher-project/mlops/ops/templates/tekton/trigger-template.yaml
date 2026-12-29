@@ -31,7 +31,7 @@ spec:
           - name: GIT_SHORT_REVISION
             value: $(tt.params.git-short-revision)
           - name: GIT_BRANCH
-            value: $(tt.params.git-branch)
+            value: 'feature/kfpv2'
           - name: GIT_COMMIT_AUTHOR
             value: $(tt.params.git-commit-author)
         workspaces:

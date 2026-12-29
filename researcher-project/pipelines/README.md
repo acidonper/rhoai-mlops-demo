@@ -15,6 +15,28 @@ Kubeflow pipeline `kfp-training-pipeline` in [`prod_train_save_pipeline.py`](pro
 | `validate_onnx_model` | `evaluate_model.py` | Asserts ONNX and Keras predictions match. |
 | `push_to_model_registry` | `save_model.py` | Stores the artifacts, registers `jukebox` as ONNX format version `1`, and logs that ONNX file as an MLflow logged model. |
 
+## Training modes
+
+`TRAINING_MODE` picks the training step when the pipeline is compiled. The Tekton task `execute-ds-pipeline` sets it from `scheduling` in [`../mlops/ops/values.yaml`](../mlops/ops/values.yaml). With `kueue` and `kueue+trainer` it also sets `KUEUE_QUEUE_NAME` (`kueue.localQueue`, default `<namespace>-lq`), and with `kueue+trainer` it sets `TRAINER_RUNTIME` and `TRAINER_IMAGE`. With `none` the chart renders no Kueue parameters or variables. Unset `TRAINING_MODE` means `kueue` when `KUEUE_QUEUE_NAME` is set, otherwise `none`.
+
+| Mode | Step | Kueue sees |
+| --- | --- | --- |
+| `none` | `train_model` trains in the KFP pod | Nothing; standard Kubernetes scheduling |
+| `kueue` | `train_model` trains in the KFP pod | That pod, labeled with `KUEUE_QUEUE_NAME` |
+| `kueue+trainer` | `train_model_trainjob` (`train_model_trainjob.py`) launches a Kubeflow Trainer v2 `TrainJob` and waits for it | The `TrainJob`, labeled with `KUEUE_QUEUE_NAME` |
+
+`kueue` and `kueue+trainer` fail at compile time when `KUEUE_QUEUE_NAME` is empty.
+
+In `kueue+trainer` the launcher uploads the preprocessed data to `trainjobs/<job>/input/` in the pipelines bucket, creates `TrainJob` `kfp-train-<id>` on ClusterTrainingRuntime `TRAINER_RUNTIME` (default `torch-distributed`) with image `TRAINER_IMAGE` (default `tensorflow/tensorflow:2.21.0`), one node, and the `_TRAINING_*` CPU and memory values. The TrainJob trains the same Keras model and writes the model, `history.json`, and `pip freeze` output to `trainjobs/<job>/output/`. The launcher prints the TrainJob pod logs, returns the same `trained_model` and `training_dependencies` artifacts as `train_model`, and logs parameters, per-epoch metrics, and the model file to MLflow (no autolog: the TrainJob pod has no MLflow access). TrainJobs are kept after the run for inspection.
+
+Requirements for `kueue+trainer`:
+
+- Kubeflow Trainer v2 installed (the OpenShift AI `trainer` component, which needs the JobSet operator and its `JobSetOperator` CR `cluster`), and the ClusterTrainingRuntime named in `kueue.trainer.runtime`.
+- RoleBinding `pipeline-runner-dspa-trainjob-editor` from [`mlops/helm/setup-project`](../../mlops/helm/setup-project/README.md).
+- `trainjob` in the Kueue integrations and the project namespace labeled `kueue.openshift.io/managed=true`.
+
+To submit from a workbench in this mode, export `TRAINING_MODE=kueue+trainer` and `KUEUE_QUEUE_NAME` before `python prod_train_save_pipeline.py`.
+
 ## Connections
 
 `fetch_data` reads the models connection. The pipeline mounts `aws-connection-models` with these environment names:

@@ -1,0 +1,18 @@
+# The KFP training step in mode kueue+trainer (researcher-project ops chart,
+# scheduling: kueue+trainer) creates and watches Kubeflow Trainer v2 TrainJobs as
+# pipeline-runner-dspa. Kueue ships kueue-trainjob-editor-role for that.
+# OpenShift GitOps applies this binding: the project Argo CD controller does
+# not hold trainjob permissions, so it cannot grant them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pipeline-runner-dspa-trainjob-editor
+  namespace: {{ $.Values.namespace.name }}
+subjects:
+  - kind: ServiceAccount
+    name: pipeline-runner-dspa
+    namespace: {{ $.Values.namespace.name }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kueue-trainjob-editor-role
