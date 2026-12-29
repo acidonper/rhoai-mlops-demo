@@ -5,4 +5,4 @@ kueue:
   enabled: true
 # Default training epochs for the KFP pipeline started by ct-pipeline.
 # Webhook-triggered runs use this value; override EPOCHS on a manual PipelineRun.
-epochs: 2
+epochs: 1
