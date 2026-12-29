@@ -128,6 +128,7 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
             train_data = pre_processing_task.outputs["train_data"],
             val_data = pre_processing_task.outputs["val_data"],
             hyperparameters = hyperparameters,
+            model_name = model_name,
             mlflow_tracking_uri = mlflow_tracking_uri,
             mlflow_experiment_id = mlflow_experiment_id,
             mlflow_run_id = mlflow_run_id,

@@ -20,6 +20,7 @@ def train_model_trainjob(
     train_data: Input[Dataset],
     val_data: Input[Dataset],
     hyperparameters: dict,
+    model_name: str,
     mlflow_tracking_uri: str,
     mlflow_experiment_id: str,
     mlflow_run_id: str,
@@ -44,13 +45,21 @@ def train_model_trainjob(
     the convert, evaluate, validate, and register steps are unchanged.
     """
     import json
+    import sys
     import time
     import uuid
     from os import environ
 
     import boto3
+    import urllib3
     from kubernetes import client, config
     from kubernetes.client.exceptions import ApiException
+
+    # Keep this step's messages in order with tracebacks in the pod log.
+    sys.stdout.reconfigure(line_buffering=True)
+    # S3 calls use verify=False against the in-cluster NooBaa endpoint; one
+    # InsecureRequestWarning per request floods the log.
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
     with open("/var/run/secrets/kubernetes.io/serviceaccount/namespace") as f:
         namespace = f.read().strip()
@@ -93,6 +102,9 @@ import subprocess
 import boto3
 import pandas as pd
 import tensorflow as tf
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 from keras.layers import Dense, Activation, Concatenate
 from keras.layers import Input as KerasInput
 from tensorflow.keras.models import Model as KerasModel
@@ -321,8 +333,14 @@ print(f"Uploaded outputs to s3://{bucket}/{prefix}/output")
 
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_workspace(namespace)
+    # Same choice as push_to_model_registry: with no experiment ID, use (or
+    # create) the experiment named after the model. MLflow's default
+    # experiment 0 does not exist on the OpenShift AI server.
     if experiment_id:
         mlflow.set_experiment(experiment_id=experiment_id)
+    else:
+        mlflow.set_experiment(experiment_name=model_name)
+        print(f"MLflow experiment: {model_name}")
 
     with mlflow.start_run(run_id=run_id or None):
         mlflow.log_params({
