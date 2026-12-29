@@ -13,7 +13,7 @@ From this directory, logged in as a cluster admin:
 The script does the following:
 
 1. Creates the `openshift-gitops-operator` and `project01` namespaces.
-2. Labels `project01` with `opendatahub.io/dashboard-enabled=true` so the project shows up in the OpenShift AI dashboard.
+2. Labels `project01` with `opendatahub.io/dashboard-enabled=true` so the project shows up in the OpenShift AI dashboard, and with `kueue.openshift.io/managed=true` so the Red Hat build of Kueue admits pods that carry a `kueue.x-k8s.io/queue-name` label (such as the KFP training step).
 3. Applies [`00-GitOps-Operator.yaml`](00-GitOps-Operator.yaml), which subscribes to `openshift-gitops-operator` from `redhat-operators` on the `latest` channel, then waits 60 seconds.
 4. Applies [`01-application-project.yaml`](01-application-project.yaml) and [`02-application-registry.yaml`](02-application-registry.yaml).
 5. Labels `project01` and `rhoai-model-registries` with `argocd.argoproj.io/managed-by=openshift-gitops`.
@@ -30,7 +30,7 @@ Both Applications live in `openshift-gitops`, track `master` of `https://github.
 | `01-application-project.yaml` | `ocp-setup-project` | `mlops/helm/setup-project` | `project01` (`CreateNamespace=true`) |
 | `02-application-registry.yaml` | `ocp-setup-registry` | `mlops/helm/setup-registry` | `rhoai-model-registries` |
 
-The Subscription sets `DISABLE_DEFAULT_ARGOCD_INSTANCE=false`, so the instance in `openshift-gitops` stays in place and reconciles these Applications. It sets `ARGOCD_CLUSTER_CONFIG_NAMESPACES` to `project01,rhoai-model-registries`.
+The Subscription sets `DISABLE_DEFAULT_ARGOCD_INSTANCE=false`, so the instance in `openshift-gitops` stays in place and reconciles these Applications. It sets `ARGOCD_CLUSTER_CONFIG_NAMESPACES` to `openshift-gitops,project01,rhoai-model-registries`. The `openshift-gitops` entry lets that default instance manage cluster-scoped resources, including the `MLflow` object.
 
 What each chart installs is described in [../helm/README.md](../helm/README.md).
 

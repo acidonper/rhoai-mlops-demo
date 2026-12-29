@@ -25,7 +25,7 @@ def evaluate_keras_model_performance(
 ):
     import keras
     import pandas as pd
-    from sklearn.metrics import confusion_matrix
+    from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
     import numpy as np
     from os import environ
     from model_registry import ModelRegistry
@@ -47,6 +47,12 @@ def evaluate_keras_model_performance(
     y_test_argmax = np.argmax(y_test, axis=1)
     
     accuracy = np.sum(y_pred_argmax == y_test_argmax) / len(y_pred_argmax)
+    weighted_precision, weighted_recall, weighted_f1, _ = precision_recall_fscore_support(
+        y_test_argmax,
+        y_pred_argmax,
+        average="weighted",
+        zero_division=0,
+    )
     
     # Get the previous models properties from the Model Registry
     if prod_flag:
@@ -74,11 +80,14 @@ def evaluate_keras_model_performance(
         previous_model_properties["accuracy"] = 0.1
 
     print("Previous model metrics: ", previous_model_properties)
-    print("Accuracy: ", accuracy)
+    print("Accuracy:", accuracy, "version:", version)
 
     metrics.log_metric("Accuracy", float(accuracy))
     metrics.log_metric("Prev Model Accuracy", float(previous_model_properties["accuracy"]))
-    
+    metrics.log_metric("Weighted Precision", float(weighted_precision))
+    metrics.log_metric("Weighted Recall", float(weighted_recall))
+    metrics.log_metric("Weighted F1", float(weighted_f1))
+
     cmatrix = confusion_matrix(y_test_argmax,y_pred_argmax)
     cmatrix = cmatrix.tolist()
     targets = label_encoder_.classes_.tolist()

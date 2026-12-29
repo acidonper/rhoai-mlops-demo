@@ -36,6 +36,10 @@ spec:
 {{- else }}
       default: ""
 {{- end }}
+    - name: EPOCHS
+      type: string
+      description: Training epochs passed to the KFP pipeline hyperparameters
+      default: "{{ .Values.epochs | default 3 }}"
   tasks:
     # Clone jukebox repository
     - name: fetch-ds-pipeline-repository
@@ -80,6 +84,8 @@ spec:
           value: "$(params.GIT_SHORT_REVISION)"
         - name: KUEUE_LOCAL_QUEUE
           value: "$(params.KUEUE_LOCAL_QUEUE)"
+        - name: EPOCHS
+          value: "$(params.EPOCHS)"
       runAfter:
         - fetch-ds-pipeline-repository
 

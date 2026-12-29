@@ -10,12 +10,15 @@ from kfp.dsl import (
     Artifact,
 )
 
-@component(base_image="tensorflow/tensorflow:2.21.0", packages_to_install=["numpy<2", "pandas==2.2.3", "scikit-learn==1.6.1"])
+@component(base_image="tensorflow/tensorflow:2.21.0", packages_to_install=["numpy<2", "pandas==2.2.3", "scikit-learn==1.6.1", "mlflow[kubernetes]==3.18.0"])
 def train_model(
     train_data: Input[Dataset],
     val_data: Input[Dataset],
     scaler: Input[Artifact],
     hyperparameters: dict,
+    mlflow_tracking_uri: str,
+    mlflow_experiment_id: str,
+    mlflow_run_id: str,
     trained_model: Output[Artifact],
     training_dependencies: Output[Artifact],
 ):
@@ -44,6 +47,67 @@ def train_model(
     tf.random.set_seed(SEED)
     tf.keras.utils.set_random_seed(SEED)
     tf.config.experimental.enable_op_determinism()
+
+    # Autolog writes parameters, epoch metrics, and the Keras model during fit.
+    import mlflow
+    from os import environ
+
+    tracking_uri = (mlflow_tracking_uri or "").strip() or environ.get("MLFLOW_TRACKING_URI", "").strip()
+    if not tracking_uri:
+        raise Exception("MLFLOW_TRACKING_URI is not set")
+    # Set only in this process. The Kubeflow launcher must not see these,
+    # or it tries to close a nested run this task did not create.
+    environ["MLFLOW_TRACKING_URI"] = tracking_uri
+    environ["MLFLOW_TRACKING_AUTH"] = "kubernetes-namespaced"
+    environ["MLFLOW_K8S_INTEGRATION"] = "true"
+    environ["MLFLOW_TRACKING_INSECURE_TLS"] = "false"
+    # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
+    # plugin injected into this pod.
+    experiment_id = (mlflow_experiment_id or "").strip() or environ.get("MLFLOW_EXPERIMENT_ID", "").strip()
+    run_id = (mlflow_run_id or "").strip() or environ.get("MLFLOW_RUN_ID", "").strip()
+    if experiment_id:
+        environ["MLFLOW_EXPERIMENT_ID"] = experiment_id
+    if run_id:
+        environ["MLFLOW_RUN_ID"] = run_id
+    print(f"MLflow experiment_id={experiment_id or '(unset)'} run_id={run_id or '(unset)'}")
+
+    # Autolog stores the Keras model in s3://mlflow-artifacts. The pod's AWS
+    # keys are for the pipelines bucket, and boto3 would send them to public AWS.
+    def _configure_mlflow_artifact_store():
+        import base64
+        from kubernetes import client, config
+        from kubernetes.client.exceptions import ApiException
+
+        config.load_incluster_config()
+        try:
+            secret = client.CoreV1Api().read_namespaced_secret(
+                "mlflow-artifacts", "redhat-ods-applications"
+            )
+        except ApiException as exc:
+            raise Exception(
+                "Cannot read Secret mlflow-artifacts in redhat-ods-applications "
+                f"({exc.status}). The pipeline service account needs get on that "
+                "Secret so MLflow can write the artifact bucket."
+            ) from exc
+
+        def _value(key):
+            raw = secret.data[key]
+            if isinstance(raw, str):
+                raw = raw.encode()
+            return base64.b64decode(raw).decode()
+
+        environ["AWS_ACCESS_KEY_ID"] = _value("AWS_ACCESS_KEY_ID")
+        environ["AWS_SECRET_ACCESS_KEY"] = _value("AWS_SECRET_ACCESS_KEY")
+        endpoint = (environ.get("AWS_S3_ENDPOINT") or "").strip() or "https://s3.openshift-storage.svc:443"
+        environ["MLFLOW_S3_ENDPOINT_URL"] = endpoint
+        environ["MLFLOW_BOTO_CLIENT_ADDRESSING_STYLE"] = "path"
+
+    _configure_mlflow_artifact_store()
+    mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_workspace("project01")
+    if experiment_id:
+        mlflow.set_experiment(experiment_id=experiment_id)
+    mlflow.autolog()
     
     with open(train_data.path, 'rb') as pickle_file:
         X_train, y_train = pd.read_pickle(pickle_file)
@@ -85,12 +149,23 @@ def train_model(
     val_dataset = val_dataset.batch(32)
 
     epochs = hyperparameters["epochs"]
-    history = model.fit(
-        train_dataset,
-        validation_data=val_dataset, 
-        epochs=epochs, 
-        verbose=True
-    )
+    # Resume the chosen run so autolog writes to it. With no run id, autolog
+    # opens a run in the selected experiment.
+    if run_id:
+        with mlflow.start_run(run_id=run_id):
+            history = model.fit(
+                train_dataset,
+                validation_data=val_dataset,
+                epochs=epochs,
+                verbose=True
+            )
+    else:
+        history = model.fit(
+            train_dataset,
+            validation_data=val_dataset,
+            epochs=epochs,
+            verbose=True
+        )
 
     print("Training of model is complete")
     

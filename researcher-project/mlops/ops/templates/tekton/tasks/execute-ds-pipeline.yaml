@@ -19,6 +19,10 @@ spec:
     - name: KUEUE_LOCAL_QUEUE
       description: Name of the local Kueue queue
       type: string
+    - name: EPOCHS
+      description: Training epochs. Empty keeps the value in default_parameters.json
+      type: string
+      default: ""
   results:
     - name: KFP_RUN_ID
       description: Run ID of the Data Science Pipeline
@@ -27,6 +31,18 @@ spec:
     retries: 2
     workingDir: $(workspaces.output.path)/$(params.WORK_DIRECTORY)
     image: registry.redhat.io/ubi9/python-311@sha256:fc669a67a0ef9016c3376b2851050580b3519affd5ec645d629fd52d2a8b8e4a
+    env:
+      - name: MLFLOW_TRACKING_URI
+        value: https://mlflow.redhat-ods-applications.svc:8443/mlflow
+      - name: MLFLOW_TRACKING_AUTH
+        value: kubernetes-namespaced
+      - name: MLFLOW_K8S_INTEGRATION
+        value: "true"
+      - name: MLFLOW_TRACKING_INSECURE_TLS
+        value: "false"
+      # Read by prod_train_save_pipeline.py at compile time to label the training pod.
+      - name: KUEUE_QUEUE_NAME
+        value: "$(params.KUEUE_LOCAL_QUEUE)"
     command: ["/bin/sh", "-c"]
     args:
     - |
@@ -63,7 +79,15 @@ spec:
       with open('default_parameters.json') as f:
           default_parameters = json.load(f)
 
-      default_parameters['kueue_queue_name'] = "$(params.KUEUE_LOCAL_QUEUE)"
+      epochs = "$(params.EPOCHS)".strip()
+      if epochs:
+          try:
+              default_parameters.setdefault('hyperparameters', {})['epochs'] = int(epochs)
+          except ValueError:
+              print(f"❌ EPOCHS must be an integer, got: {epochs!r}")
+              sys.exit(1)
+      print(f"Training epochs: {default_parameters['hyperparameters']['epochs']}")
+
       default_parameters['version'] = "$(params.GIT_SHORT_REVISION)"
       default_parameters['model_name'] = "$(params.APPLICATION_NAME)"
       default_parameters['model_storage_pvc'] = "$(params.APPLICATION_NAME)-model-pvc"
@@ -77,7 +101,7 @@ spec:
           arguments=default_parameters,
           experiment_name="$(params.APPLICATION_NAME)-model-training",
           namespace=namespace,
-          enable_caching=True
+          enable_caching=False
       )
 
       print("🥱 wait for the run to finish")

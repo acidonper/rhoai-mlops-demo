@@ -9,13 +9,17 @@ from kfp.dsl import (
     Artifact,
 )
 
-@component(base_image='python:3.12', packages_to_install=['pip==25.3', 'setuptools==80.9.0', 'boto3==1.40.76', 'model-registry==0.3.7'])
+@component(base_image='python:3.12', packages_to_install=['pip==25.3', 'setuptools==80.9.0', 'boto3==1.40.76', 'model-registry==0.3.7', 'mlflow[kubernetes]==3.18.0', 'onnx==1.20.1', 'onnxruntime==1.32.0', 'protobuf==7.34.0', 'pandas==2.2.3'])
 
 def push_to_model_registry(
     model_name: str,
     version: str,
     cluster_domain: str,
     prod_flag: bool,
+    hyperparameters: dict,
+    mlflow_tracking_uri: str,
+    mlflow_experiment_id: str,
+    mlflow_run_id: str,
     keras_model: Input[Artifact],
     model: Input[Artifact],
     metrics: Input[Metrics],
@@ -87,12 +91,17 @@ def push_to_model_registry(
     namespace_file_path =\
         '/var/run/secrets/kubernetes.io/serviceaccount/namespace'
     with open(namespace_file_path, 'r') as namespace_file:
-        namespace = namespace_file.read()
+        pod_namespace = namespace_file.read().strip()
+
+    # The MLflow workspace is the project namespace. Registration uses
+    # kubernetes-namespaced auth. The model-registry host uses the first
+    # segment, plus -prod when this run publishes a production model.
+    environ["MLFLOW_WORKSPACE"] = pod_namespace
 
     if prod_flag:
-        namespace = namespace.split("-")[0]+"-prod"
+        namespace = pod_namespace.split("-")[0]+"-prod"
     else:
-        namespace = namespace.split("-")[0]
+        namespace = pod_namespace.split("-")[0]
 
     model_object_prefix = model_name if model_name else "model"
     version = version if version else datetime.now().strftime('%y%m%d%H%M')
@@ -105,9 +114,131 @@ def push_to_model_registry(
         is_secure=False
     )
     registered_model_name = model_object_prefix
+
+    # Log the ONNX file as an MLflow 3 LoggedModel. The model keeps its
+    # training parameters, and the evaluation metrics are linked to that
+    # model and to the song dataset so versions can be compared.
+    import mlflow
+    import onnx
+    import pandas as pd
+    from mlflow.entities import Dataset
+
+    tracking_uri = (mlflow_tracking_uri or "").strip() or environ.get("MLFLOW_TRACKING_URI", "").strip()
+    if not tracking_uri:
+        raise Exception("MLFLOW_TRACKING_URI is not set")
+    # Set only in this process. The Kubeflow launcher must not see these,
+    # or it tries to close a nested run this task did not create.
+    environ["MLFLOW_TRACKING_URI"] = tracking_uri
+    environ["MLFLOW_TRACKING_AUTH"] = "kubernetes-namespaced"
+    environ["MLFLOW_K8S_INTEGRATION"] = "true"
+    environ["MLFLOW_TRACKING_INSECURE_TLS"] = "false"
+    # Pipeline arguments win. An empty argument keeps the ID the KFP MLflow
+    # plugin injected into this pod. With neither, the experiment name is the
+    # registered model name and start_run opens a new run.
+    experiment_id = (mlflow_experiment_id or "").strip() or environ.get("MLFLOW_EXPERIMENT_ID", "").strip()
+    run_id = (mlflow_run_id or "").strip() or environ.get("MLFLOW_RUN_ID", "").strip()
+    if experiment_id:
+        environ["MLFLOW_EXPERIMENT_ID"] = experiment_id
+    if run_id:
+        environ["MLFLOW_RUN_ID"] = run_id
+    print(f"MLflow experiment_id={experiment_id or '(unset)'} run_id={run_id or '(unset)'}")
+    mlflow.set_tracking_uri(tracking_uri)
+    if experiment_id:
+        mlflow.set_experiment(experiment_id=experiment_id)
+    else:
+        mlflow.set_experiment(experiment_name=registered_model_name)
+
+    feature_columns = [
+        "is_explicit", "duration_ms", "danceability", "energy", "key",
+        "loudness", "mode", "speechiness", "acousticness", "instrumentalness",
+        "liveness", "valence", "tempo",
+    ]
+    song_df = pd.read_csv(dataset.path)
+    with open(scaler.path, "rb") as scaler_file:
+        scaler_ = pd.read_pickle(scaler_file)
+    sample = song_df[feature_columns].dropna().head(2)
+    scaled_sample = pd.DataFrame(
+        scaler_.transform(sample),
+        columns=feature_columns,
+    ).astype("float32")
+    input_example = {
+        name: scaled_sample[[name]].to_numpy() for name in feature_columns
+    }
+    model_params = {"version": version, "prod": str(prod_flag).lower()}
+    for key, value in hyperparameters.items():
+        if isinstance(value, (int, float, str, bool)):
+            model_params[str(key)] = value
+        else:
+            model_params[str(key)] = str(value)
+
+    # The pod's AWS keys belong to the pipelines bucket. log_model writes to
+    # s3://mlflow-artifacts, and without an endpoint boto3 sends those keys to
+    # public AWS (InvalidAccessKeyId). Use the artifact bucket's own key and
+    # the NooBaa endpoint. The pipelines upload above already captured its keys.
+    def _configure_mlflow_artifact_store():
+        import base64
+        from kubernetes import client, config
+        from kubernetes.client.exceptions import ApiException
+
+        config.load_incluster_config()
+        try:
+            secret = client.CoreV1Api().read_namespaced_secret(
+                "mlflow-artifacts", "redhat-ods-applications"
+            )
+        except ApiException as exc:
+            raise Exception(
+                "Cannot read Secret mlflow-artifacts in redhat-ods-applications "
+                f"({exc.status}). The pipeline service account needs get on that "
+                "Secret so MLflow can write the artifact bucket."
+            ) from exc
+
+        def _value(key):
+            raw = secret.data[key]
+            if isinstance(raw, str):
+                raw = raw.encode()
+            return base64.b64decode(raw).decode()
+
+        environ["AWS_ACCESS_KEY_ID"] = _value("AWS_ACCESS_KEY_ID")
+        environ["AWS_SECRET_ACCESS_KEY"] = _value("AWS_SECRET_ACCESS_KEY")
+        endpoint = (environ.get("AWS_S3_ENDPOINT") or "").strip() or "https://s3.openshift-storage.svc:443"
+        environ["MLFLOW_S3_ENDPOINT_URL"] = endpoint
+        environ["MLFLOW_BOTO_CLIENT_ADDRESSING_STYLE"] = "path"
+
+    _configure_mlflow_artifact_store()
+
+    onnx_model = onnx.load(model.path)
+    if run_id:
+        run_context = mlflow.start_run(run_id=run_id)
+    else:
+        run_context = mlflow.start_run(run_name=version)
+    with run_context:
+        logged_dataset: Dataset = mlflow.data.from_pandas(song_df, name=registered_model_name)
+        model_info = mlflow.onnx.log_model(
+            onnx_model,
+            name=registered_model_name,
+            params=model_params,
+            input_example=input_example,
+        )
+        logged_model = mlflow.get_logged_model(model_info.model_id)
+        print(logged_model.model_id, logged_model.params)
+
+        mlflow.log_metrics(
+            metrics={
+                "accuracy": float(metrics.metadata["Accuracy"]),
+                "weighted_precision": float(metrics.metadata["Weighted Precision"]),
+                "weighted_recall": float(metrics.metadata["Weighted Recall"]),
+                "weighted_f1": float(metrics.metadata["Weighted F1"]),
+            },
+            model_id=logged_model.model_id,
+            dataset=logged_dataset,
+        )
+        logged_model = mlflow.get_logged_model(model_info.model_id)
+        print(logged_model.model_id, logged_model.metrics)
+
     metadata = {
             "accuracy": str(metrics.metadata['Accuracy']),
-        } | {key : str(value) for key, value in dataset.metadata.items() if key not in ["display_name", "store_session_info"]} 
+        } | {key : str(value) for key, value in dataset.metadata.items() if key not in ["display_name", "store_session_info"]}
+    metadata["mlflow_model_id"] = str(model_info.model_id) 
 
     if not prod_flag:
         s3_path_updated_format = utils.s3_uri_from(model_artifact_s3_path,

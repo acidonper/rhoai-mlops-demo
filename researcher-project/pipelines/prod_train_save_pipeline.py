@@ -1,3 +1,5 @@
+import os
+
 # kfp imports
 import kfp
 import kfp.dsl as dsl
@@ -9,9 +11,6 @@ from kfp.dsl import (
     Metrics,
 )
 from kfp import kubernetes
-
-# Misc imports
-import os
 
 # Component imports
 from fetch_data import fetch_data
@@ -28,6 +27,23 @@ data_connection_secret_name_models = 'aws-connection-models'
 
 _SERVICE_CA_BUNDLE = '/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt'
 
+# In-cluster address published by the MLflow operator on the shared server.
+# status.address.url is https://mlflow.<applications-namespace>.svc:8443/mlflow.
+_MLFLOW_TRACKING_URI = 'https://mlflow.redhat-ods-applications.svc:8443/mlflow'
+
+# Kueue LocalQueue for the training step, read when the pipeline is compiled.
+# A pipeline parameter cannot be used here: the @dsl.pipeline body runs at
+# compile time, where parameters are placeholders, and kfp-kubernetes
+# add_pod_label only accepts literal strings. The Tekton task
+# execute-ds-pipeline exports KUEUE_QUEUE_NAME before compiling.
+_KUEUE_QUEUE_NAME = os.environ.get('KUEUE_QUEUE_NAME', '').strip()
+
+# Resources for the train_model step (CPU and memory only, no GPU).
+_TRAINING_CPU_REQUEST = '1'
+_TRAINING_CPU_LIMIT = '2'
+_TRAINING_MEMORY_REQUEST = '4G'
+_TRAINING_MEMORY_LIMIT = '8G'
+
 def configure_pipeline_task(task):
     """Env shared by the KFP launcher and the component process.
 
@@ -41,12 +57,24 @@ def configure_pipeline_task(task):
     task.set_env_variable('AWS_REQUEST_CHECKSUM_CALCULATION', 'when_required')
     task.set_env_variable('AWS_RESPONSE_CHECKSUM_VALIDATION', 'when_required')
 
+def configure_mlflow_task(task):
+    """Pod settings for steps that call MLflow from user code.
+
+    Do not put MLFLOW_TRACKING_URI or MLFLOW_K8S_INTEGRATION on the pod.
+    The Kubeflow launcher shares that environment and, when those variables
+    are set, tries to close a nested MLflow run at task end. This pipeline
+    does not create that run, so the launcher fails with
+    "runID is required to update nested MLflow run". The component sets the
+    tracking variables inside its own process instead.
+    """
+    configure_pipeline_task(task)
+
 # Create pipeline
 @dsl.pipeline(
   name='kfp-training-pipeline',
   description='We train an amazing model 🚂'
 )
-def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, kueue_queue_name: str):
+def training_pipeline(hyperparameters: dict, model_name: str, version: str, cluster_domain: str, model_storage_pvc: str, prod_flag: bool, mlflow_tracking_uri: str = _MLFLOW_TRACKING_URI, mlflow_experiment_id: str = "", mlflow_run_id: str = ""):
     ### 🐶 Fetch Data from GitHub
     fetch_task = fetch_data()
     kubernetes.use_secret_as_env(
@@ -77,16 +105,23 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         val_data = pre_processing_task.outputs["val_data"],
         scaler = pre_processing_task.outputs["scaler"],
         hyperparameters = hyperparameters,
+        mlflow_tracking_uri = mlflow_tracking_uri,
+        mlflow_experiment_id = mlflow_experiment_id,
+        mlflow_run_id = mlflow_run_id,
     )
-    configure_pipeline_task(training_task)
+    configure_mlflow_task(training_task)
+    # CPU-only training. Kueue admits the pod against these requests.
+    training_task.set_cpu_request(_TRAINING_CPU_REQUEST)
+    training_task.set_cpu_limit(_TRAINING_CPU_LIMIT)
+    training_task.set_memory_request(_TRAINING_MEMORY_REQUEST)
+    training_task.set_memory_limit(_TRAINING_MEMORY_LIMIT)
 
-    if isinstance(kueue_queue_name, str) and kueue_queue_name.strip():
-        print(f"Assigning task to Kueue LocalQueue: {kueue_queue_name.strip()}")
-        training_task.set_gpu_limit("1")
+    if _KUEUE_QUEUE_NAME:
+        print(f"Assigning task to Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
         kubernetes.add_pod_label(
             training_task,
             label_key="kueue.x-k8s.io/queue-name",
-            label_value=kueue_queue_name.strip(),
+            label_value=_KUEUE_QUEUE_NAME,
         )
     else:
         print("No Kueue queue specified. Running with standard cluster scheduling.")
@@ -130,6 +165,10 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         version = version,
         cluster_domain = cluster_domain,
         prod_flag = prod_flag,
+        hyperparameters = hyperparameters,
+        mlflow_tracking_uri = mlflow_tracking_uri,
+        mlflow_experiment_id = mlflow_experiment_id,
+        mlflow_run_id = mlflow_run_id,
         keras_model = training_task.outputs["trained_model"],
         model = convert_task.outputs["onnx_model"],
         metrics = model_evaluation_task.outputs["metrics"],
@@ -150,20 +189,21 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         },
     )
     register_model_task.after(model_validation_task)
-    configure_pipeline_task(register_model_task)
+    configure_mlflow_task(register_model_task)
 
 if __name__ == '__main__':
     metadata = {
         "hyperparameters": {
-            "epochs": 2
+            "epochs": 3
         },
         "model_name": "jukebox",
         "version": "0.0.2",
         "cluster_domain": "<CLUSTER_DOMAIN>", # 👈 add your cluster domain here
         "model_storage_pvc": "jukebox-model-pvc",
         "prod_flag": False,
-        "kueue_queue_name": ""
     }
+    # To queue the training step through Kueue from a workbench, export
+    # KUEUE_QUEUE_NAME (e.g. project01-lq) before running this script.
         
     namespace_file_path =\
         '/var/run/secrets/kubernetes.io/serviceaccount/namespace'
