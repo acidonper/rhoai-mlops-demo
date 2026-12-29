@@ -1,0 +1,10 @@
+# Turns on the JobSet controller and the jobsets.jobset.x-k8s.io CRD. The
+# OpenShift AI trainer component looks for this object by the name cluster.
+apiVersion: operator.openshift.io/v1
+kind: JobSetOperator
+metadata:
+  name: cluster
+spec:
+  managementState: Managed
+  logLevel: Normal
+  operatorLogLevel: Normal

@@ -18,6 +18,7 @@ The script does the following:
 4. Applies [`01-application-project.yaml`](01-application-project.yaml) and [`02-application-registry.yaml`](02-application-registry.yaml).
 5. Labels `project01` and `rhoai-model-registries` with `argocd.argoproj.io/managed-by=openshift-gitops`.
 6. Binds `openshift-gitops:openshift-gitops-argocd-application-controller` to `cluster-admin` so that instance can create the project Argo CD, the model registry, and the namespace-scoped objects those charts own.
+7. Installs the JobSet operator, which the OpenShift AI `trainer` component (Kubeflow Trainer v2) needs before it can run `TrainJob`s. It creates `openshift-jobset-operator` and applies [`04-JobSet-OperatorGroup.yaml`](04-JobSet-OperatorGroup.yaml) only when that namespace has no OperatorGroup yet (OLM refuses to install with two). Then it applies [`05-JobSet-Subscription.yaml`](05-JobSet-Subscription.yaml) (`job-set` from `redhat-operators`, channel `stable-v1.0`), waits up to five minutes for the `jobsetoperators.operator.openshift.io` CRD, and applies [`06-JobSetOperator.yaml`](06-JobSetOperator.yaml). That `JobSetOperator` named `cluster` turns on the JobSet controller; without it the trainer component stays `Degraded` with `JobSetOperatorCRNotFound`.
 
 Install the OpenShift AI model registry component first so the `rhoai-model-registries` namespace exists. The script labels that namespace.
 

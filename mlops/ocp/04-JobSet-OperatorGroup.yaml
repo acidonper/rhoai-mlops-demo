@@ -1,0 +1,12 @@
+# OperatorGroup for the Red Hat JobSet operator. setup.sh applies it only when
+# openshift-jobset-operator has no OperatorGroup yet: a second OperatorGroup in
+# the same namespace stops OLM from installing.
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: openshift-jobset-operator
+  namespace: openshift-jobset-operator
+spec:
+  targetNamespaces:
+    - openshift-jobset-operator
+  upgradeStrategy: Default

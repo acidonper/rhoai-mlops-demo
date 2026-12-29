@@ -1,0 +1,13 @@
+# Red Hat JobSet operator. The OpenShift AI trainer component (Kubeflow
+# Trainer v2) runs every TrainJob as a JobSet and stays Degraded without it.
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: job-set
+  namespace: openshift-jobset-operator
+spec:
+  channel: stable-v1.0
+  installPlanApproval: Automatic
+  name: job-set
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace

@@ -5,7 +5,7 @@ cluster_domain: apps.cluster-6fkwl.dyn.redhatworkshops.io
 #   none           standard Kubernetes scheduling. Nothing Kueue-related is rendered.
 #   kueue          the train_model pod carries the Kueue LocalQueue label
 #   kueue+trainer  the step launches a Kubeflow Trainer v2 TrainJob carrying the LocalQueue label
-scheduling: kueue
+scheduling: kueue+trainer
 # Read only when scheduling is kueue or kueue+trainer.
 kueue:
   # LocalQueue for the training workload. Empty uses <namespace>-lq.

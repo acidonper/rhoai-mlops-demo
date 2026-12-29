@@ -26,3 +26,18 @@ oc label namespace project01 argocd.argoproj.io/managed-by=openshift-gitops
 oc create clusterrolebinding openshift-gitops-argocd-application-controller-cluster-admin \
   --clusterrole=cluster-admin \
   --serviceaccount=openshift-gitops:openshift-gitops-argocd-application-controller
+
+# Install the JobSet Operator (required by the OpenShift AI trainer component, Kubeflow Trainer v2)
+oc create ns openshift-jobset-operator
+# Only one OperatorGroup per namespace: keep an existing one
+if [ -z "$(oc get operatorgroup -n openshift-jobset-operator -o name)" ]; then
+  oc apply -f 04-JobSet-OperatorGroup.yaml
+fi
+oc apply -f 05-JobSet-Subscription.yaml
+
+# Enable the JobSet controller once the operator has registered its CRD
+for i in $(seq 1 60); do
+  oc get crd jobsetoperators.operator.openshift.io >/dev/null 2>&1 && break
+  sleep 5
+done
+oc apply -f 06-JobSetOperator.yaml
