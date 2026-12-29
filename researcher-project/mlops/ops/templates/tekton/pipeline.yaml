@@ -62,7 +62,7 @@ spec:
         - name: URL
           value: "$(params.GIT_URL)"
         - name: REVISION
-          value: "master"
+          value: "feature/kfpv2"
         - name: SUBDIRECTORY
           value: "$(params.APPLICATION_NAME)/$(params.GIT_BRANCH)"
         - name: DELETE_EXISTING
