@@ -3,3 +3,6 @@ namespace:  project01
 cluster_domain: apps.cluster-6fkwl.dyn.redhatworkshops.io
 kueue:
   enabled: true
+# Default training epochs for the KFP pipeline started by ct-pipeline.
+# Webhook-triggered runs use this value; override EPOCHS on a manual PipelineRun.
+epochs: 2

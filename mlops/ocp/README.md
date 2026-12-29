@@ -13,7 +13,7 @@ From this directory, logged in as a cluster admin:
 The script does the following:
 
 1. Creates the `openshift-gitops-operator` and `project01` namespaces.
-2. Labels `project01` with `opendatahub.io/dashboard-enabled=true` so the project shows up in the OpenShift AI dashboard.
+2. Labels `project01` with `opendatahub.io/dashboard-enabled=true` so the project shows up in the OpenShift AI dashboard, and with `kueue.openshift.io/managed=true` so the Red Hat build of Kueue admits pods that carry a `kueue.x-k8s.io/queue-name` label (such as the KFP training step).
 3. Applies [`00-GitOps-Operator.yaml`](00-GitOps-Operator.yaml), which subscribes to `openshift-gitops-operator` from `redhat-operators` on the `latest` channel, then waits 60 seconds.
 4. Applies [`01-application-project.yaml`](01-application-project.yaml) and [`02-application-registry.yaml`](02-application-registry.yaml).
 5. Labels `project01` and `rhoai-model-registries` with `argocd.argoproj.io/managed-by=openshift-gitops`.

@@ -19,6 +19,10 @@ spec:
     - name: KUEUE_LOCAL_QUEUE
       description: Name of the local Kueue queue
       type: string
+    - name: EPOCHS
+      description: Training epochs. Empty keeps the value in default_parameters.json
+      type: string
+      default: ""
   results:
     - name: KFP_RUN_ID
       description: Run ID of the Data Science Pipeline
@@ -74,6 +78,15 @@ spec:
 
       with open('default_parameters.json') as f:
           default_parameters = json.load(f)
+
+      epochs = "$(params.EPOCHS)".strip()
+      if epochs:
+          try:
+              default_parameters.setdefault('hyperparameters', {})['epochs'] = int(epochs)
+          except ValueError:
+              print(f"❌ EPOCHS must be an integer, got: {epochs!r}")
+              sys.exit(1)
+      print(f"Training epochs: {default_parameters['hyperparameters']['epochs']}")
 
       default_parameters['version'] = "$(params.GIT_SHORT_REVISION)"
       default_parameters['model_name'] = "$(params.APPLICATION_NAME)"
