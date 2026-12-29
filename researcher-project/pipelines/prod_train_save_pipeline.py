@@ -38,6 +38,12 @@ _MLFLOW_TRACKING_URI = 'https://mlflow.redhat-ods-applications.svc:8443/mlflow'
 # execute-ds-pipeline exports KUEUE_QUEUE_NAME before compiling.
 _KUEUE_QUEUE_NAME = os.environ.get('KUEUE_QUEUE_NAME', '').strip()
 
+# Resources for the train_model step (CPU and memory only, no GPU).
+_TRAINING_CPU_REQUEST = '1'
+_TRAINING_CPU_LIMIT = '2'
+_TRAINING_MEMORY_REQUEST = '4G'
+_TRAINING_MEMORY_LIMIT = '8G'
+
 def configure_pipeline_task(task):
     """Env shared by the KFP launcher and the component process.
 
@@ -104,10 +110,14 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
         mlflow_run_id = mlflow_run_id,
     )
     configure_mlflow_task(training_task)
+    # CPU-only training. Kueue admits the pod against these requests.
+    training_task.set_cpu_request(_TRAINING_CPU_REQUEST)
+    training_task.set_cpu_limit(_TRAINING_CPU_LIMIT)
+    training_task.set_memory_request(_TRAINING_MEMORY_REQUEST)
+    training_task.set_memory_limit(_TRAINING_MEMORY_LIMIT)
 
     if _KUEUE_QUEUE_NAME:
         print(f"Assigning task to Kueue LocalQueue: {_KUEUE_QUEUE_NAME}")
-        training_task.set_gpu_limit("1")
         kubernetes.add_pod_label(
             training_task,
             label_key="kueue.x-k8s.io/queue-name",
