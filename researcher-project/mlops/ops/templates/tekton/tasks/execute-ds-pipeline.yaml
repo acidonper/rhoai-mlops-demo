@@ -62,7 +62,20 @@ spec:
       python3 -m pip install kfp.kubernetes==1.3.0 kfp==2.9.0
       cat << 'EOF' | python3
       import json
+      import os
       import sys
+
+      # Train execution model (ops chart value `scheduling`): none | kueue | kueue+trainer
+      training_mode = os.environ.get("TRAINING_MODE", "none")
+      print(f"🧭 Train execution model: {training_mode}  (options: none | kueue | kueue+trainer)")
+      if training_mode == "none":
+          print("   train_model runs in the KFP pod with standard Kubernetes scheduling")
+      elif training_mode == "kueue":
+          print(f"   train_model runs in the KFP pod on Kueue LocalQueue {os.environ.get('KUEUE_QUEUE_NAME', '')}")
+      elif training_mode == "kueue+trainer":
+          print(f"   train_model_trainjob launches a Trainer v2 TrainJob on Kueue LocalQueue "
+                f"{os.environ.get('KUEUE_QUEUE_NAME', '')} (runtime {os.environ.get('TRAINER_RUNTIME', '')}, "
+                f"image {os.environ.get('TRAINER_IMAGE', '')})")
 
       import kfp
       from prod_train_save_pipeline import training_pipeline
