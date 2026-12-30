@@ -154,11 +154,13 @@ def training_pipeline(hyperparameters: dict, model_name: str, version: str, clus
             },
         )
         configure_mlflow_task(training_task)
-        # The launcher pod only waits; Kueue queues the TrainJob, not this pod.
+        # The launcher pod waits for the TrainJob (Kueue queues the TrainJob,
+        # not this pod), then loads the train/val data to log the MLflow
+        # datasets, hence the memory.
         training_task.set_cpu_request('250m')
         training_task.set_cpu_limit('1')
-        training_task.set_memory_request('512M')
-        training_task.set_memory_limit('1G')
+        training_task.set_memory_request('1G')
+        training_task.set_memory_limit('3G')
     else:
         training_task = train_model(
             train_data = pre_processing_task.outputs["train_data"],

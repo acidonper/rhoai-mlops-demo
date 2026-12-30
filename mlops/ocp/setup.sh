@@ -10,7 +10,7 @@ oc label namespace project01 kueue.openshift.io/managed=true
 # The OpenShift AI dashboard defaults disableKueue to true and then shows
 # "Kueue is disabled in this cluster" on Kueue-managed projects
 oc patch odhdashboardconfig odh-dashboard-config -n redhat-ods-applications --type merge \
-  -p '{"spec":{"dashboardConfig":{"disableKueue":false}}}'
+  -p '{"spec":{"dashboardConfig":{"disableKueue":false,"disableProjectScoped":false}}}'
 oc apply -f 00-GitOps-Operator.yaml
 sleep 60
 

@@ -14,6 +14,8 @@ from kfp.dsl import (
         "setuptools==80.9.0",
         "boto3==1.40.76",
         "mlflow[kubernetes]==3.18.0",
+        # Reads the train/val pickles written by preprocess_data (pandas 2.2.3).
+        "pandas==2.2.3",
     ],
 )
 def train_model_trainjob(
@@ -291,9 +293,18 @@ print(f"Uploaded outputs to s3://{bucket}/{prefix}/output")
         history = json.load(f)
     trained_model.metadata["trainjob"] = job_name
 
-    # 6. MLflow. The TrainJob pod has no MLflow access, so this step logs the
-    #    parameters, the per-epoch metrics from history.json, and the model.
+    # 6. MLflow. The TrainJob pod has no MLflow access, so this step logs what
+    #    Keras autolog logs in train_model: a LoggedModel named "model", the
+    #    training and validation data as "train" / "eval" inputs linked to it,
+    #    and the per-epoch metrics (step = epoch) linked to the model and to
+    #    their dataset.
     import mlflow
+    import numpy as np
+    import pandas as pd
+    from mlflow import MlflowClient
+    from mlflow.data.code_dataset_source import CodeDatasetSource
+    from mlflow.entities import LoggedModelInput
+    from mlflow.tracking.context import registry as context_registry
 
     tracking_uri = (mlflow_tracking_uri or "").strip() or environ.get("MLFLOW_TRACKING_URI", "").strip()
     if not tracking_uri:
@@ -352,8 +363,47 @@ print(f"Uploaded outputs to s3://{bucket}/{prefix}/output")
             "trainjob_name": job_name,
             "trainer_runtime": trainer_runtime,
         })
-        for metric_name, values in history.items():
-            for step, value in enumerate(values):
-                mlflow.log_metric(metric_name, value, step=step)
-        mlflow.log_artifact(trained_model.path, artifact_path="model")
-    print("Logged TrainJob parameters, metrics, and model to MLflow")
+        logged_model = mlflow.initialize_logged_model(
+            name="model",
+            tags={"flavor": "keras", "training_backend": "trainjob", "trainjob_name": job_name},
+        )
+        model_id = logged_model.model_id
+
+        # Same inputs as the model's Keras inputs: one array per feature column.
+        with open(train_data.path, "rb") as f:
+            X_train, y_train = pd.read_pickle(f)
+        with open(val_data.path, "rb") as f:
+            X_val, y_val = pd.read_pickle(f)
+        source = CodeDatasetSource(tags=context_registry.resolve_tags())
+
+        def _dataset(X, y, name):
+            return mlflow.data.from_numpy(
+                features={column: X[[column]].to_numpy() for column in X.columns},
+                targets=np.asarray(y),
+                source=source,
+                name=name,
+            )
+
+        train_dataset = _dataset(X_train, y_train, f"{model_name}-train")
+        val_dataset = _dataset(X_val, y_val, f"{model_name}-validation")
+        mlflow.log_input(train_dataset, context="train", model=LoggedModelInput(model_id=model_id))
+        mlflow.log_input(val_dataset, context="eval", model=LoggedModelInput(model_id=model_id))
+        print(f"MLflow datasets: {train_dataset.name} digest={train_dataset.digest}, "
+              f"{val_dataset.name} digest={val_dataset.digest}")
+
+        # history.json holds one value per epoch; val_* metrics come from the
+        # validation data, the rest from the training data.
+        num_epochs = max((len(values) for values in history.values()), default=0)
+        for epoch in range(num_epochs):
+            train_metrics = {k: v[epoch] for k, v in history.items() if not k.startswith("val_") and epoch < len(v)}
+            val_metrics = {k: v[epoch] for k, v in history.items() if k.startswith("val_") and epoch < len(v)}
+            if train_metrics:
+                mlflow.log_metrics(train_metrics, step=epoch, model_id=model_id, dataset=train_dataset)
+            if val_metrics:
+                mlflow.log_metrics(val_metrics, step=epoch, model_id=model_id, dataset=val_dataset)
+
+        MlflowClient().log_model_artifact(model_id, trained_model.path)
+        mlflow.finalize_logged_model(model_id, "READY")
+        trained_model.metadata["mlflow_model_id"] = model_id
+    print(f"Logged TrainJob parameters, {num_epochs} epoch(s) of metrics, datasets, "
+          f"and LoggedModel {model_id} to MLflow")

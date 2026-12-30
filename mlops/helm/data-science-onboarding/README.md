@@ -11,6 +11,8 @@ The pipeline copies the claim's NooBaa credentials into an OpenShift AI connecti
 
 `templates/dspa.yaml` runs the project pipeline server. Artifacts go to the bucket `<namespace>-pipelines`. The server reads `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from the Secret `aws-connection-pipelines`. Host, port, and scheme come from `objectStorage` (`s3.openshift-storage.svc`, `443`, and `https`). That Secret appears after the `pipelines` bucket's PipelineRun finishes, so the `dspa` object can be unhealthy until that run succeeds. `templates/mlflow-pipeline-rbac.yaml` binds `pipeline-runner-dspa` to ClusterRole `mlflow-operator-mlflow-integration` so the register step can write a model version to MLflow.
 
+`templates/kueue/localqueue.yaml` creates LocalQueue `<namespace>-lq` on ClusterQueue `default`. `templates/kueue/hardwareprofile.yaml` creates the project-scoped HardwareProfile `<namespace>-hp` for workbenches and model serving: CPU (default 2, 1–4) and memory (default 4Gi, 2Gi–8Gi), queued on `default`. It has no GPU identifier because the lab cluster has no GPUs and the ClusterQueue covers only `cpu` and `memory`. The dashboard lists it only when `odh-dashboard-config` sets `disableProjectScoped: false`, which [`../../ocp/setup.sh`](../../ocp/setup.sh) does.
+
 `namespace.create` is false. [`../../ocp/setup.sh`](../../ocp/setup.sh) creates `project01`, and Application `ocp-setup-project` also sets `CreateNamespace=true`.
 
 ## Values
