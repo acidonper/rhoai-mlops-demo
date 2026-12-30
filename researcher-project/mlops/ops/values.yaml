@@ -18,4 +18,4 @@ kueue:
     image: tensorflow/tensorflow:2.21.0
 # Default training epochs for the KFP pipeline started by ct-pipeline.
 # Webhook-triggered runs use this value; override EPOCHS on a manual PipelineRun.
-epochs: 1
+epochs: 4
