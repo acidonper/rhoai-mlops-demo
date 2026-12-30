@@ -7,6 +7,10 @@ oc label namespace openshift-gitops-operator argocd.argoproj.io/managed-by=opens
 oc label namespace project01 opendatahub.io/dashboard-enabled=true
 # Red Hat build of Kueue only manages namespaces with this label (managedJobsNamespaceSelector)
 oc label namespace project01 kueue.openshift.io/managed=true
+# The OpenShift AI dashboard defaults disableKueue to true and then shows
+# "Kueue is disabled in this cluster" on Kueue-managed projects
+oc patch odhdashboardconfig odh-dashboard-config -n redhat-ods-applications --type merge \
+  -p '{"spec":{"dashboardConfig":{"disableKueue":false}}}'
 oc apply -f 00-GitOps-Operator.yaml
 sleep 60
 
