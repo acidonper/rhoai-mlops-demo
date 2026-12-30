@@ -1,0 +1,38 @@
+apiVersion: infrastructure.opendatahub.io/v1
+kind: HardwareProfile
+metadata:
+  annotations:
+    opendatahub.io/dashboard-feature-visibility: '["workbench","model-serving"]'
+    opendatahub.io/hardware-profile-namespace: '{{ $.Release.Namespace }}'
+    opendatahub.io/managed: 'false'
+  name: {{ $.Release.Namespace }}-hp
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: hardwareprofile
+    app.opendatahub.io/hardwareprofile: 'true'
+    kueue.openshift.io/managed: 'true'
+spec:
+  identifiers:
+    - defaultCount: 2
+      displayName: CPU
+      identifier: cpu
+      maxCount: 4
+      minCount: 1
+      resourceType: CPU
+    - defaultCount: 4Gi
+      displayName: Memory
+      identifier: memory
+      maxCount: 8Gi
+      minCount: 2Gi
+      resourceType: Memory
+    - defaultCount: 0
+      displayName: GPU
+      identifier: nvidia.com/gpu
+      maxCount: 4
+      minCount: 4
+      resourceType: Accelerator
+  scheduling:
+    kueue:
+      localQueueName: default
+      priorityClass: None
+    type: Queue
